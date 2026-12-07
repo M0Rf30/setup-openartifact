@@ -556,6 +556,30 @@ jobs:
       postgres:
         image: postgres:17
         env:
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: artifact_repo
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      oa:
+        image: ghcr.io/openartifact/openartifact:0.27.0
+        ports:
+          - 8080:8080
+        env:
+          SERVER_HOST: 0.0.0.0
+          SERVER_PORT: "8080"
+          DB_DRIVER: postgres
+          DB_HOST: postgres
+          DB_PORT: "5432"
+          DB_USER: postgres
+          DB_PASSWORD: e2e
+          DB_NAME: artifact_repo
+          DB_SSLMODE: disable
+          STORAGE_BACKEND: filesystem
+          STORAGE_PATH: /var/lib/artifacts
+          AUTH_HMAC_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          OPENARTIFACT_SECRET_KEY: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+          OPENARTIFACT_BOOTSTRAP_ADMIN_PASSWORD: Ci-e2e-Admin-Passw0rd-2026
+    env:
       GRADLE_USER_HOME: /home/runner/oa-gradle-home
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
