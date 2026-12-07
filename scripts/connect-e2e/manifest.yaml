@@ -1,0 +1,120 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# What the connect-mode e2e needs on a fresh OpenArtifact: repositories, a CI
+# service account with read/write on them, and the trust policy that lets the
+# GitHub Actions jobs of this repository exchange their ID token for a token of
+# that account. ${REPOSITORY} and ${AUDIENCE} are replaced by provision.ts.
+# All repositories are private: a job that reaches them proves its credentials.
+apiVersion: openartifact.io/v1
+kind: ServiceAccount
+metadata:
+  name: ci-e2e
+spec:
+  description: GitHub Actions jobs of ${REPOSITORY}
+---
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: ci-e2e-all
+spec:
+  repository_filter: ".*"
+  path_pattern: ".*"
+  actions: [read, write]
+  assignments:
+    users: [ci-e2e]
+---
+apiVersion: openartifact.io/v1
+kind: OIDCTrustPolicy
+metadata:
+  name: github-e2e
+spec:
+  issuer: https://token.actions.githubusercontent.com
+  audience: ${AUDIENCE}
+  service_account: ci-e2e
+  conditions:
+    - claim: repository
+      patterns: ["${REPOSITORY}"]
+  token_ttl_seconds: 900
+  enabled: true
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: npm-hosted}
+spec: {format: npm, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: npm-release}
+spec: {format: npm, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: npm-proxy}
+spec: {format: npm, repo_type: proxy, upstream_url: "https://registry.npmjs.org", cache_ttl_seconds: 3600}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: npm-all}
+spec: {format: npm, repo_type: group, member_repos: [npm-hosted, npm-release, npm-proxy]}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: pypi-hosted}
+spec: {format: pypi, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: pypi-proxy}
+spec: {format: pypi, repo_type: proxy, upstream_url: "https://pypi.org/simple", cache_ttl_seconds: 3600}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: pypi-all}
+spec: {format: pypi, repo_type: group, member_repos: [pypi-hosted, pypi-proxy]}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: docker-hosted}
+spec: {format: docker, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: raw-dev}
+spec: {format: raw, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: raw-prod}
+spec: {format: raw, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: maven-central}
+spec: {format: maven, repo_type: proxy, upstream_url: "https://repo.maven.apache.org/maven2", cache_ttl_seconds: 3600}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: maven-releases}
+spec: {format: maven, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: go-proxy}
+spec: {format: go, repo_type: proxy, upstream_url: "https://proxy.golang.org", cache_ttl_seconds: 3600}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: helm-hosted}
+spec: {format: helm, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: cargo-hosted}
+spec: {format: cargo, repo_type: hosted}
+---
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata: {name: nuget-hosted}
+spec: {format: nuget, repo_type: hosted}

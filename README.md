@@ -6,16 +6,155 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # setup-openartifact
 
-A JavaScript GitHub Action (node24) that runs an **ephemeral
-[OpenArtifact](https://github.com/openartifact/openartifact)** inside the job as a
-dependency proxy. Package blobs are shared between jobs and runs through the
-[`github-actions` storage backend](https://github.com/openartifact/openartifact/blob/main/docs/operations/github-actions-cache.md),
-that is the GitHub Actions Cache, so there is nothing to host. Prototype for
-[openartifact/openartifact#280](https://github.com/openartifact/openartifact/issues/280).
+A JavaScript GitHub Action (node24) for [OpenArtifact](https://github.com/openartifact/openartifact),
+the self-hosted artifact repository. Prototype for
+[openartifact/openartifact#280](https://github.com/openartifact/openartifact/issues/280). It has two modes:
 
-> **Status: prototype.** It works end to end (see the [e2e workflow](.github/workflows/e2e.yml)),
-> but the measured numbers below say it does not beat a plain `actions/cache` for
-> install speed. Read [Measured](#measured) before adopting it.
+| mode | what it does | selected by |
+|---|---|---|
+| [**connect**](#connect-mode) | Logs a job in to **your** OpenArtifact server (OIDC, no stored secret) and installs a checksum-verified `oa`. Optionally points the package managers at it, checks lockfiles, uploads, builds and promotes release bundles. | `server-url` is set (default) |
+| [**ephemeral**](#ephemeral-mode) | Runs a throwaway server inside the job as a dependency proxy whose blobs live in the GitHub Actions Cache. Nothing to host. | no `server-url`, or `mode: ephemeral` |
+
+> **Status: prototype.** Both modes run end to end in this repository's workflows
+> ([connect](.github/workflows/connect-e2e.yml) against OpenArtifact 0.27.0 in a service container,
+> [ephemeral](.github/workflows/e2e.yml)). The measured numbers in [Ephemeral mode](#measured) say it does
+> not beat a plain `actions/cache` for install speed; read them before adopting it.
+
+## Connect mode
+
+```yaml
+permissions:
+  contents: read
+  id-token: write          # lets the job request its GitHub OIDC token; nothing else is needed
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: M0Rf30/setup-openartifact@main        # pin a commit SHA in real use
+        with:
+          server-url: https://oa.example.com
+          clients: |
+            npm=npm-all
+            pip=pypi-all
+      - run: npm ci && pip install -r requirements.txt
+```
+
+What happens, in order:
+
+1. **`oa` is installed**: the `oa-version` release (default `latest`) for the runner's OS and architecture (Linux, macOS, Windows; x64 and arm64), verified against the release's `SHA256SUMS` (or `oa-sha256`), cached in the runner tool cache and added to `PATH`. An `oa` older than the commands you ask for (`check`, `bundle`, `upload`: 0.25.0; `cp`/`mv`: 0.26.0; `check-fail-on-vulnerable`: 0.27.0) is an error that names the version to raise to.
+2. **The job logs in.** The action requests the job's ID token with `audience` (default: the `server-url`), exchanges it at `POST /api/v1/auth/oidc/exchange` for a short-lived deploy token of the service account the server's trust policy names, and masks it. Rate limits (429), 5xx and network errors are retried with the server's `Retry-After`; a refusal (401, which the server makes uniform on purpose) fails at once with a hint to check the audience and the trust policy. `auth-method: auto` (default) falls back to the `token` input when the OIDC login is impossible (no `id-token: write`, a fork pull request) and says so in a warning.
+3. **`OA_SERVER` and `OA_TOKEN` are exported**, so every later `oa` call (and curl) is authenticated. Outputs: `server-url`, `token` (masked), `auth` (`oidc` or `token`), `oa-version`, `oa-path`.
+4. **`clients`** configure the package managers (see below), **and** the operations run in a fixed order: `check`, `upload`, `bundle`, `promote`. A job summary lists what ran, without credentials. The post step logs out and deletes the generated files.
+
+### Server side: the trust policy
+
+A server administrator creates a service account, grants it access with a permission target, and declares which GitHub tokens it trusts ([`examples/declarative/ci-oidc.yaml`](https://github.com/openartifact/openartifact/blob/main/examples/declarative/ci-oidc.yaml)):
+
+```yaml
+apiVersion: openartifact.io/v1
+kind: OIDCTrustPolicy
+metadata: {name: github-main}
+spec:
+  issuer: https://token.actions.githubusercontent.com
+  audience: https://oa.example.com        # = the action's `audience` (default: server-url)
+  service_account: ci
+  conditions:
+    - {claim: repository, patterns: ["my-org/my-repo"]}
+    - {claim: ref, patterns: ["refs/heads/main"]}
+  token_ttl_seconds: 900
+  enabled: true
+```
+
+The server must be able to reach `token.actions.githubusercontent.com`. Everything a job may do is bounded by the permission target of that service account: `read` on a repository to install and to check, `write` to upload, `read` on the sources and `write` on the stage repository to promote. A deploy token never gets `manage`.
+
+### `clients`
+
+One entry per package manager, either `client` (uses `repository`) or `client=repository`, separated by commas, spaces or newlines. The action asks the server for the repository's format and type, refuses a mismatch (a `npm` client on a PyPI repository), and writes the configuration the server's own client-setup help prescribes. **No token is written to a file unless the client cannot read it from the environment.**
+
+| client | what is configured | credential |
+|---|---|---|
+| `npm` (`yarn`, `pnpm`) | a private `.npmrc` (`NPM_CONFIG_USERCONFIG`), `YARN_NPM_REGISTRY_SERVER`, `YARN_NPM_AUTH_TOKEN` | the file holds `${OA_TOKEN}`, not the token |
+| `pip` (`pypi`, `uv`) | `PIP_INDEX_URL`, `UV_DEFAULT_INDEX` | in the URL (environment only) |
+| `twine` | `TWINE_REPOSITORY_URL`, `TWINE_USERNAME`, `TWINE_PASSWORD` for uploads to a hosted repository | environment |
+| `maven` (`mvn`) | a private `settings.xml` (appended to `MAVEN_ARGS` as `-s`, Maven 3.9+): server credentials, a `*` mirror for proxy and group repositories | `${env.OA_TOKEN}` |
+| `gradle` | an init script in `$GRADLE_USER_HOME/init.d` (default `~/.gradle`): replaces the project repositories with the proxy or group, adds the hosted one, and sets the `maven-publish` target | reads `OA_TOKEN` from the environment |
+| `go` (`golang`) | `GOPROXY` (a hosted repository adds `,direct` and `GONOSUMDB=*`; a proxy or group has no direct fallback) | in the URL |
+| `docker` (`oci`, `podman`) | `docker login <host>` (undone with `docker logout`); output `docker-prefix` is `<host>/<repository>` | the daemon's credential store |
+| `helm` | `helm repo add` (undone with `helm repo remove`) | helm's repository file |
+| `cargo` | `CARGO_REGISTRIES_<NAME>_INDEX` and `_TOKEN` for the named registry | environment |
+| `nuget` (`dotnet`) | `dotnet nuget add source` (undone in the post step) with the credentials in `NuGetPackageSourceCredentials_openartifact` | environment |
+
+Outputs by client: `npm-registry`, `pypi-index`, `goproxy`, `docker-registry`, `docker-prefix`, `maven-settings`, `maven-url`, `gradle-init-script`, `cargo-registry`, `nuget-source`.
+
+### Checks, uploads, bundles, promotion
+
+```yaml
+- uses: M0Rf30/setup-openartifact@main
+  with:
+    server-url: https://oa.example.com
+    check: "true"                                  # before the build installs anything
+    check-repository: npm-all
+    check-lockfile: package-lock.json
+    check-fail-on-vulnerable: "true"               # oa 0.27.0 and the server's OSV mirror
+- run: npm ci && npm run build
+- uses: M0Rf30/setup-openartifact@main            # a second call: the login is repeated, the operations differ
+  with:
+    server-url: https://oa.example.com
+    upload: "true"
+    upload-repository: releases-dev
+    upload-files: dist/*
+    bundle: "true"                                 # created from this build's uploads, sealed
+    bundle-pipeline: releases
+    promote: "true"
+    promote-stage: prod
+    result-file: release.json
+```
+
+* **check** runs `oa check` per lockfile. A dependency that is held or not found fails the step (`check-fail: false` only reports); `check-fail-on-unknown` also fails on a proxy that has not cached the package yet, `check-fetch` asks for the metadata first. The reports are the `check-report` output (JSON) and the summary table.
+* **upload** runs `oa upload` with build metadata (`build-name`/`build-number`/`build-url`/`vcs-revision` default to the repository, run number, run URL and commit), `upload-properties`, `upload-target-path` and `upload-flat`. Output: `uploaded` (JSON), `uploaded-count`.
+* **bundle** creates the bundle (name defaults to the repository name, version to the tag), adds the build's uploads (`bundle-from-build`) and/or `bundle-paths`, and seals it (`gpg-key` signs the manifest). A re-run finds the bundle: a draft is completed, a sealed one is left alone. Outputs: `bundle` (`name@version`), `bundle-state`.
+* **promote** moves a sealed bundle to a pipeline stage (`oa promote`), or copies or moves packages between repositories (`promote-type: copy|move`, `oa cp`/`oa mv`, a dry run first by default). Promoting a bundle that already is at the stage does nothing. A bundle has no server-side dry run, so the action inspects the sealed bundle first (`promote-dry-run: only` stops there).
+
+### Inputs
+
+All inputs are in [`action.yml`](action.yml). The connect ones:
+
+| group | inputs |
+|---|---|
+| server and `oa` | `server-url`, `mode`, `oa-version` (default `latest`), `oa-sha256` |
+| login | `auth-method` (`auto`, `oidc`, `token`), `audience`, `policy`, `token` |
+| package managers | `clients`, `repository` |
+| upload | `upload`, `upload-repository`, `upload-files`, `upload-target-path`, `upload-flat`, `upload-properties` |
+| build metadata | `build-name`, `build-number`, `build-url`, `vcs-revision` |
+| bundle | `bundle`, `bundle-name`, `bundle-version`, `bundle-description`, `bundle-pipeline`, `bundle-from-build`, `bundle-repository`, `bundle-paths`, `gpg-key` |
+| promote | `promote`, `promote-type`, `promote-stage`, `promote-notes`, `promote-target`, `promote-source`, `promote-packages`, `promote-sha256`, `promote-path`, `promote-force`, `promote-dry-run` |
+| check | `check`, `check-repository`, `check-lockfile`, `check-fail`, `check-fetch`, `check-no-dev`, `check-vulnerabilities`, `check-fail-on-vulnerable`, `check-fail-on-unknown` |
+| report | `result-file` |
+
+### Security notes (connect mode)
+
+* **Prefer OIDC to a stored token.** With `id-token: write` the job holds no long-lived secret. The exchanged token is a deploy token that lives 60 to 3600 seconds (the policy's `token_ttl_seconds`). The server cannot revoke it earlier (the exchange response carries no token id), so a leaked one is valid until it expires: keep the TTL short.
+* **`id-token: write` is a permission of the whole job**: any step of that job (every third-party action, every `postinstall` script) can request an ID token for any audience and use what that audience accepts. Grant it to the jobs that need it, not at workflow level. Scope the server's policy with `conditions` (`repository`, `ref`, `environment`, `workflow_ref`...), and use one audience per server, never a shared one.
+* **Fork pull requests do not get an OIDC token.** `auto` falls back to `token`; do not give secrets to such jobs. Use `pull_request` (not `pull_request_target`) for untrusted code.
+* A wrong `audience` or an unmatched policy is a plain failure with no retry; the server does not say which condition failed.
+* The token is masked (`core.setSecret`) and exported as `OA_TOKEN` to the rest of the job. Config files reference it by environment variable (npm, Maven, Gradle) or are written `0600` inside a `0700` directory of `RUNNER_TEMP`; they are deleted in the post step, and `docker logout`, `helm repo remove` and `dotnet nuget remove source` undo the logins that live outside the job's files.
+* The `oa` archive is checked against the release's `SHA256SUMS`, which proves integrity, not authenticity (the sigstore bundle is not verified). Pin `oa-sha256` and `oa-version` for a stronger guarantee.
+* Plain `http://` is meant for a server on the runner (loopback); for any other host the action warns that the token and the packages travel unencrypted. Use `https`. Docker treats `localhost` and `127.0.0.0/8` registries as insecure on its own; for another address, configure the daemon.
+* The action only talks to `server-url`, the OIDC token endpoint and `github.com` (the `oa` release).
+
+### Limitations (connect mode)
+
+* Cargo: only the named registry is configured. Replacing crates.io with a proxy or group needs `[source]` tables, which cargo cannot take from the environment: write a `.cargo/config.toml` (the action warns).
+* Maven needs 3.9+ (`MAVEN_ARGS`); Gradle needs a version that runs `init.d` scripts (all current ones). The Gradle init script is replaced on every run and removed afterwards.
+* A job that runs the action twice with the same client keeps the last configuration; the first one's files go in the post step.
+* The server has no REST endpoint that renders client-setup snippets (only the MCP `client_setup` tool), so the action mirrors the URL layout of `internal/clientsetup`. A server release that changes it needs an action release.
+
+## Ephemeral mode
+
+Runs an **ephemeral [OpenArtifact](https://github.com/openartifact/openartifact)** inside the job as a dependency proxy. Package blobs are shared between jobs and runs through the
+[`github-actions` storage backend](https://github.com/openartifact/openartifact/blob/main/docs/operations/github-actions-cache.md),
+that is the GitHub Actions Cache, so there is nothing to host. The inputs and outputs below apply when `server-url` is not set.
 
 ## What it does
 
@@ -171,12 +310,13 @@ How to read it:
 ## Verification in this repository
 
 * [`ci.yml`](.github/workflows/ci.yml): typecheck, lint, unit tests, `dist/` drift check, REUSE.
+* [`connect-e2e.yml`](.github/workflows/connect-e2e.yml): connect mode against OpenArtifact 0.27.0 (service container and PostgreSQL), provisioned over the admin API with [`scripts/connect-e2e`](scripts/connect-e2e). OIDC login with a trust policy for this repository and no static token; a wrong audience is rejected; npm publish and install, PyPI (twine upload, pip install), Docker (login, push, pull) with the public registries blocked from the runner, raw upload, bundle and promotion through pipeline stages, `oa cp`, `oa check` failing on a missing dependency and on a vulnerable one (the server's OSV mirror serves one advisory), Maven, Gradle, Go, Helm, Cargo and NuGet logins, the static-token path and its failures, and `oa` installs on arm64 Linux, macOS and Windows.
 * [`e2e.yml`](.github/workflows/e2e.yml): publisher installs the fixture and publishes; the reader runs on a fresh runner with the upstream registries rejected by `iptables`, restores, installs again, and asserts that the local blob store was filled from the Actions cache, that `/metrics` shows the blob reads, and that at most 2% of the blobs fell back to the (blocked) upstream after a transient cache read failure (the clients retry, so the installs still pass). It also runs for pull requests, which only read.
 * [`benchmark.yml`](.github/workflows/benchmark.yml): the table above.
 
 ## Limitations
 
-* Linux runners only (`ubuntu-24.04` tested, x64 and arm64 archives supported, arm64 not run).
+* Ephemeral mode: Linux runners only (`ubuntu-24.04` tested, x64 and arm64 archives supported, arm64 not run). Connect mode runs on Linux, macOS and Windows.
 * Needs the runner's PostgreSQL 16+ binaries including `pg_trgm` (`/usr/lib/postgresql/<major>/bin`, present on GitHub-hosted Ubuntu images); self-hosted runners must provide them. No Postgres install fallback.
 * Docker cannot be wired through the environment (see Usage).
 * Server and Postgres major version are baked into the snapshot key, so an upgrade starts from an empty database (blobs remain valid).

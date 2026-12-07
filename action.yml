@@ -2,18 +2,26 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-name: Setup OpenArtifact dependency cache
+name: Setup OpenArtifact
 description: >-
-  Run an ephemeral OpenArtifact inside the job as a dependency proxy. Blobs are
-  shared between jobs through GitHub Actions Cache (github-actions storage backend).
+  Connect a job to an OpenArtifact server (OIDC login, oa CLI, package manager
+  setup, upload, bundle, promote, lockfile check), or run an ephemeral OpenArtifact
+  inside the job as a dependency proxy cached in GitHub Actions Cache.
 author: OpenArtifact
 branding:
   icon: package
   color: blue
 
 inputs:
+  mode:
+    description: >-
+      connect (log in to the OpenArtifact server at server-url; the default when
+      server-url is set) or ephemeral (start a server inside the job; the default
+      without server-url). The inputs below up to "Connect mode" belong to ephemeral
+      mode and are ignored in connect mode.
+    default: ''
   version:
-    description: OpenArtifact release to run (without the leading v).
+    description: '[ephemeral] OpenArtifact release to run (without the leading v).'
     default: '0.27.0'
   sha256:
     description: Expected sha256 of the release archive. Default is the SHA256SUMS file of the release.
@@ -92,6 +100,171 @@ inputs:
     description: Seconds the server may take to stop gracefully.
     default: '150'
 
+  # ---- Connect mode ----
+  server-url:
+    description: >-
+      Origin of the OpenArtifact server (https://oa.example.com). Setting it selects
+      connect mode. A path prefix is kept.
+    default: ''
+  oa-version:
+    description: >-
+      Release of the oa CLI to install (0.27.0, without the leading v), or latest. The archive
+      is verified against the release's SHA256SUMS and kept in the runner tool cache.
+    default: 'latest'
+  oa-sha256:
+    description: Expected sha256 of the oa archive (instead of the SHA256SUMS of the release).
+    default: ''
+  auth-method:
+    description: >-
+      auto (GitHub OIDC exchange, the token input when that fails), oidc (OIDC only) or
+      token (the token input only).
+    default: 'auto'
+  audience:
+    description: >-
+      Audience of the GitHub ID token. It must equal the audience of the server's
+      OIDC trust policy. Default is the server-url.
+    default: ''
+  policy:
+    description: Name of the OIDC trust policy to use. Default lets the server pick the one that accepts the token.
+    default: ''
+  token:
+    description: >-
+      Static OpenArtifact access token, the fallback of the OIDC exchange. Pass it from a
+      secret; it is masked in logs.
+    default: ''
+  clients:
+    description: >-
+      Package managers to configure, separated by commas, spaces or newlines: npm, pip,
+      twine, maven, gradle, go, docker, helm, cargo, nuget (aliases: yarn, pnpm, pypi, uv, mvn).
+      An entry is a client or client=repository.
+    default: ''
+  repository:
+    description: >-
+      Repository for the clients that name none: one repository, or lines of client=repository.
+    default: ''
+  upload:
+    description: Upload upload-files to upload-repository (oa upload).
+    default: 'false'
+  upload-repository:
+    description: Repository to upload to.
+    default: ''
+  upload-files:
+    description: Files or globs to upload, one per line.
+    default: ''
+  upload-target-path:
+    description: Path in the repository; a trailing / makes it a directory.
+    default: ''
+  upload-flat:
+    description: Upload every file by its name, dropping local directories.
+    default: 'false'
+  upload-properties:
+    description: Properties set on every uploaded artifact, key=value per line.
+    default: ''
+  build-name:
+    description: Build name recorded on uploads and used by bundle-from-build. Default is the repository (owner/name).
+    default: ''
+  build-number:
+    description: Build number. Default is the workflow run number.
+    default: ''
+  build-url:
+    description: Build URL. Default is the workflow run URL.
+    default: ''
+  vcs-revision:
+    description: Source revision. Default is the commit SHA.
+    default: ''
+  bundle:
+    description: Create, fill and seal a release bundle (oa bundle create, add, seal).
+    default: 'false'
+  bundle-name:
+    description: Bundle name. Default is the repository name.
+    default: ''
+  bundle-version:
+    description: Bundle version. Default is the tag name when the job runs on a tag.
+    default: ''
+  bundle-description:
+    description: Bundle description.
+    default: ''
+  bundle-pipeline:
+    description: Promotion pipeline of the bundle, by name. Needed to promote it later.
+    default: ''
+  bundle-from-build:
+    description: Add every artifact the build recorded (build-name/build-number) to the bundle.
+    default: 'true'
+  bundle-repository:
+    description: Repository of bundle-paths; with bundle-from-build it limits the search. Default is upload-repository.
+    default: ''
+  bundle-paths:
+    description: Artifact paths of bundle-repository to add, one per line.
+    default: ''
+  gpg-key:
+    description: Id of the GPG key (as the server lists it) that signs the bundle manifest when it is sealed.
+    default: ''
+  promote:
+    description: Promote a bundle to a pipeline stage, or copy or move packages between repositories.
+    default: 'false'
+  promote-type:
+    description: bundle (oa promote), copy (oa cp) or move (oa mv).
+    default: 'bundle'
+  promote-stage:
+    description: Pipeline stage to promote the bundle to.
+    default: ''
+  promote-notes:
+    description: Promotion notes.
+    default: ''
+  promote-target:
+    description: 'Repository to promote into (bundle: when the stage fixes none; copy and move: required).'
+    default: ''
+  promote-source:
+    description: Source repository of copy and move.
+    default: ''
+  promote-packages:
+    description: Packages to copy or move, package@version per line.
+    default: ''
+  promote-sha256:
+    description: Select the artifact to copy or move by digest instead of promote-packages.
+    default: ''
+  promote-path:
+    description: 'With promote-sha256, the artifact path (docker: the tag) among artifacts sharing the digest.'
+    default: ''
+  promote-force:
+    description: Administrators only, copy and move. Replace conflicting content in the target.
+    default: 'false'
+  promote-dry-run:
+    description: >-
+      first (inspect what would happen, then do it), only (inspect and stop) or off. A bundle
+      promotion has no server-side dry run: the sealed bundle is checked instead.
+    default: 'first'
+  check:
+    description: Check lockfiles against check-repository before the build installs anything (oa check).
+    default: 'false'
+  check-repository:
+    description: Repository (usually the group the package manager uses) to ask.
+    default: ''
+  check-lockfile:
+    description: Lockfiles to check, one per line.
+    default: ''
+  check-fail:
+    description: Fail the step when a dependency is held or not found. false only warns.
+    default: 'true'
+  check-fetch:
+    description: Request each package's metadata through the repository first, so its proxies cache it.
+    default: 'false'
+  check-no-dev:
+    description: Skip development-only dependencies.
+    default: 'false'
+  check-vulnerabilities:
+    description: List dependencies an advisory of the server's OSV mirror affects (needs oa 0.27.0).
+    default: 'false'
+  check-fail-on-vulnerable:
+    description: Fail when an advisory affects a dependency or the server cannot check. Implies check-vulnerabilities.
+    default: 'false'
+  check-fail-on-unknown:
+    description: Fail also when the repository cannot tell (a proxy that has not cached the package's metadata).
+    default: 'false'
+  result-file:
+    description: Write the check reports, uploaded files, bundle and transfers as JSON to this file.
+    default: ''
+
 outputs:
   url:
     description: Origin of the server.
@@ -117,6 +290,38 @@ outputs:
     description: Cache key of the restored snapshot.
   startup-seconds:
     description: Seconds the main step took.
+  server-url:
+    description: '[connect] The normalised server URL (also OA_SERVER for the following steps).'
+  token:
+    description: '[connect] The access token (masked; also OA_TOKEN for the following steps).'
+  auth:
+    description: '[connect] How the job authenticated: oidc or token.'
+  oa-version:
+    description: '[connect] Installed oa version.'
+  oa-path:
+    description: '[connect] Path of the oa executable.'
+  uploaded:
+    description: '[connect] JSON array of uploaded files: repo, path, sha256, size, url.'
+  uploaded-count:
+    description: '[connect] Number of uploaded files.'
+  bundle:
+    description: '[connect] name@version of the bundle created or promoted.'
+  bundle-state:
+    description: '[connect] State of that bundle after the step (draft, sealed, promoted).'
+  check-result:
+    description: '[connect] passed, failed or skipped.'
+  check-report:
+    description: '[connect] JSON array with one oa check report per lockfile.'
+  maven-settings:
+    description: '[connect] Path of the generated Maven settings.xml, with clients: maven.'
+  maven-url:
+    description: '[connect] Maven repository URL, with clients: maven.'
+  gradle-init-script:
+    description: '[connect] Path of the generated Gradle init script, with clients: gradle.'
+  cargo-registry:
+    description: '[connect] Name of the Cargo registry, with clients: cargo.'
+  nuget-source:
+    description: '[connect] Name of the NuGet source, with clients: nuget.'
 
 runs:
   using: node24

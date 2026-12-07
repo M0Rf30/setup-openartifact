@@ -28901,16 +28901,8 @@ function getState(name) {
   return process.env[`STATE_${name}`] || "";
 }
 
-// src/post.ts
-import { readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
+// src/connect/post.ts
 import { rm as rm2 } from "node:fs/promises";
-
-// src/lib/api.ts
-async function scrapeMetrics(origin) {
-  const res = await fetch(`${origin}/metrics`, { signal: AbortSignal.timeout(5e3) });
-  if (!res.ok) throw new Error(`GET /metrics: HTTP ${res.status}`);
-  return res.text();
-}
 
 // src/lib/exec.ts
 import { execFile } from "node:child_process";
@@ -28933,8 +28925,59 @@ ${tail}` : ""}`));
     if (opts.input !== void 0) child2.stdin?.end(opts.input);
   });
 }
+function runStatus(cmd, args, opts = {}) {
+  return new Promise((resolve3, reject) => {
+    const child2 = execFile(
+      cmd,
+      [...args],
+      { env: opts.env, cwd: opts.cwd, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, encoding: "utf8" },
+      (err, stdout, stderr) => {
+        if (err && typeof err.code !== "number") {
+          reject(new Error(`${cmd} ${args[0] ?? ""}: ${err.message.split("\n")[0] ?? ""}`));
+          return;
+        }
+        resolve3({ code: typeof err?.code === "number" ? err.code : 0, stdout, stderr });
+      }
+    );
+    if (opts.input !== void 0) child2.stdin?.end(opts.input);
+  });
+}
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 var since = (t0) => Math.round((Date.now() - t0) / 100) / 10;
+
+// src/connect/state.ts
+function loadConnectState() {
+  const raw = getState("connect");
+  return raw ? JSON.parse(raw) : void 0;
+}
+
+// src/connect/post.ts
+async function postConnect() {
+  const state3 = loadConnectState();
+  if (!state3) return;
+  for (const c of [...state3.undo].reverse()) {
+    try {
+      const r = await runStatus(c.cmd, c.args, { env: process.env });
+      if (r.code !== 0) warning(`${c.cmd} ${c.args.slice(0, 2).join(" ")} exited ${r.code}: ${r.stderr.trim().split("\n").pop() ?? ""}`);
+    } catch (err) {
+      warning(`${c.cmd}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  for (const file of state3.files) await rm2(file, { force: true });
+  if (state3.dir) await rm2(state3.dir, { recursive: true, force: true });
+  info("setup-openartifact: client credentials removed");
+}
+
+// src/ephemeral/post.ts
+import { readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
+import { rm as rm3 } from "node:fs/promises";
+
+// src/lib/api.ts
+async function scrapeMetrics(origin) {
+  const res = await fetch(`${origin}/metrics`, { signal: AbortSignal.timeout(5e3) });
+  if (!res.ok) throw new Error(`GET /metrics: HTTP ${res.status}`);
+  return res.text();
+}
 
 // src/lib/postgres.ts
 import path4 from "node:path";
@@ -68913,7 +68956,7 @@ function loadState() {
   return raw ? JSON.parse(raw) : void 0;
 }
 
-// src/post.ts
+// src/ephemeral/post.ts
 async function blobCounters(origin) {
   try {
     const samples = parseMetrics(await scrapeMetrics(origin));
@@ -68929,7 +68972,7 @@ async function blobCounters(origin) {
     return void 0;
   }
 }
-async function post() {
+async function postEphemeral() {
   const state3 = loadState();
   if (!state3) {
     info("setup-openartifact: nothing was started");
@@ -69007,7 +69050,7 @@ async function post() {
   if (state3.ready && state3.publish && state3.snapshotFile && state3.snapshotSaveKey) {
     try {
       const tSnap = Date.now();
-      await rm2(state3.snapshotFile, { force: true });
+      await rm3(state3.snapshotFile, { force: true });
       await dumpDatabase(
         {
           ...state3.pg,
@@ -69029,7 +69072,7 @@ async function post() {
   } catch (err) {
     warning(`postgres did not stop cleanly: ${err instanceof Error ? err.message : String(err)}`);
   }
-  await rm2(state3.root, { recursive: true, force: true });
+  await rm3(state3.root, { recursive: true, force: true });
   const t = state3.timings;
   const summaryRows = [
     ["server", `OpenArtifact ${state3.version}`],
@@ -69047,6 +69090,12 @@ async function post() {
   ];
   await summary.addHeading("setup-openartifact", 3).addTable([[{ data: "Metric", header: true }, { data: "Value", header: true }], ...summaryRows]).write();
   if (publishFailed) setFailed("blobs remain unpublished (fail-on-unpublished is set)");
+}
+
+// src/post.ts
+async function post() {
+  if (getState("mode") === "connect") await postConnect();
+  else await postEphemeral();
 }
 post().catch((err) => {
   setFailed(err instanceof Error ? err.message : String(err));
