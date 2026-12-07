@@ -113,11 +113,13 @@ jobs:
           # blob file in it was filled from the Actions cache.
           test "$files" -ge 400 || { echo "::error::only $files blobs in the local store"; exit 1; }
           # A remote lookup that fails transiently makes the proxy try its upstream
-          # (here: connection refused) and the client retry; tolerate a handful.
+          # (here: connection refused) and the client retry. The Actions cache service
+          # answers some reads with 503; tolerate 2% of the blobs, all of which the
+          # clients retried successfully, or the install steps above would have failed.
           attempts="$(grep -Ec 'dial tcp|connection refused|no such host|i/o timeout' "$LOG" || true)"
           paths="$({ grep -E 'proxy upstream request failed' "$LOG" || true; } | sed -E 's/.*"path":"([^"]*)".*/\1/' | sort -u | wc -l)"
           echo "upstream attempts: $attempts for $paths distinct blobs (of $files)"
-          if [ "$paths" -gt 5 ]; then
+          if [ "$paths" -gt $((files / 50)) ]; then
             echo "::error::the server tried to reach an upstream for $paths blobs"; exit 1
           fi
           if [ "$paths" -gt 0 ]; then echo "::warning::$paths blob lookups failed transiently and fell back to the (blocked) upstream"; fi
