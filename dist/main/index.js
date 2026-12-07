@@ -38017,6 +38017,7 @@ async function runConnect() {
     setOutput("uploaded-count", String(ops.uploaded.length));
     setOutput("bundle", ops.bundle ? `${ops.bundle.bundle}@${ops.bundle.version}` : "");
     setOutput("bundle-state", ops.bundle?.state ?? "");
+    setOutput("bundle-stage", ops.bundle?.current_stage ?? "");
     if (inputs.resultFile) {
       await writeFile3(inputs.resultFile, JSON.stringify({ check: ops.check, reports: ops.reports, uploaded: ops.uploaded, bundle: ops.bundle, transfers: ops.transfers }, null, 2));
     }

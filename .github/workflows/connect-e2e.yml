@@ -216,11 +216,12 @@ jobs:
         run: |
           test "${{ steps.release.outputs.uploaded-count }}" = 2
           test "${{ steps.release.outputs.bundle }}" = setup-openartifact-e2e@1.0.0
-          test "${{ steps.release.outputs.bundle-state }}" = promoted
+          test "${{ steps.release.outputs.bundle-state }}" = sealed
+          test "${{ steps.release.outputs.bundle-stage }}" = prod
           jq -e '.uploaded | length == 2' "$RUNNER_TEMP/release.json"
           # The bundle's items were promoted into the stage's repository.
           oa --format json bundle show setup-openartifact-e2e 1.0.0 | tee "$RUNNER_TEMP/show.json"
-          jq -e '.state == "promoted" and .current_stage == "prod"' "$RUNNER_TEMP/show.json"
+          jq -e '.state == "sealed" and .current_stage == "prod"' "$RUNNER_TEMP/show.json"
           got=$(curl -fsS -H "Authorization: Bearer $OA_TOKEN" "$OA_URL/repos/raw/raw-prod/dist/hello.txt" | sha256sum | cut -d' ' -f1)
           test "$got" = "$(cat "$RUNNER_TEMP/hello.sha256")" || { echo "::error::raw-prod does not serve the uploaded file"; exit 1; }
       - name: A re-run finds its bundle and does nothing

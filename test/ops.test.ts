@@ -108,11 +108,11 @@ test('promoting a bundle checks that it is sealed first; only-dry-run stops ther
   const i = inputs({ promote: 'true', 'bundle-version': '1.0.0', 'promote-stage': 'prod', 'promote-notes': 'go', 'promote-target': 'releases' });
   const f = fake({
     'bundle show': ok({ bundle: 'widgets', version: '1.0.0', state: 'sealed', items: [{}, {}] }),
-    promote: ok({ bundle: 'widgets', version: '1.0.0', state: 'promoted', promoted: { stage: 'prod', target_repo: 'releases', items: 2, copied: 2, existing: 0, replaced: 0 } }),
+    promote: ok({ bundle: 'widgets', version: '1.0.0', state: 'sealed', current_stage: 'prod', promoted: { stage: 'prod', target_repo: 'releases', items: 2, copied: 2, existing: 0, replaced: 0 } }),
   });
   const res = await runOps(i, f.run);
   assert.deepEqual(f.calls[1], ['promote', 'widgets', '1.0.0', '--stage', 'prod', '--target-repo', 'releases', '--notes', 'go']);
-  assert.equal(res.bundle?.state, 'promoted');
+  assert.equal(res.bundle?.current_stage, 'prod');
 
   const draft = await runOps(i, fake({ 'bundle show': ok({ bundle: 'widgets', version: '1.0.0', state: 'draft' }) }).run);
   assert.match(draft.failure ?? '', /is a draft/);

@@ -307,7 +307,9 @@ outputs:
   bundle:
     description: '[connect] name@version of the bundle created or promoted.'
   bundle-state:
-    description: '[connect] State of that bundle after the step (draft, sealed, promoted).'
+    description: '[connect] State of that bundle after the step (draft or sealed; promotion moves its stage, not its state).'
+  bundle-stage:
+    description: '[connect] Pipeline stage the bundle is at after the step (empty before its first promotion).'
   check-result:
     description: '[connect] passed, failed or skipped.'
   check-report:

@@ -155,6 +155,7 @@ export async function runConnect(): Promise<void> {
     core.setOutput('uploaded-count', String(ops.uploaded.length));
     core.setOutput('bundle', ops.bundle ? `${ops.bundle.bundle}@${ops.bundle.version}` : '');
     core.setOutput('bundle-state', ops.bundle?.state ?? '');
+    core.setOutput('bundle-stage', ops.bundle?.current_stage ?? '');
     if (inputs.resultFile) {
       await writeFile(inputs.resultFile, JSON.stringify({ check: ops.check, reports: ops.reports, uploaded: ops.uploaded, bundle: ops.bundle, transfers: ops.transfers }, null, 2));
     }
