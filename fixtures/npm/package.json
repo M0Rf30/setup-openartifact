@@ -1,0 +1,23 @@
+{
+  "name": "oa-fixture-npm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Realistic web project used to exercise the dependency cache",
+  "dependencies": {
+    "express": "4.21.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "lodash": "4.17.21",
+    "axios": "1.7.9"
+  },
+  "devDependencies": {
+    "@babel/core": "7.26.0",
+    "@babel/preset-env": "7.26.0",
+    "@babel/preset-react": "7.26.3",
+    "eslint": "8.57.1",
+    "prettier": "3.4.2",
+    "typescript": "5.7.2",
+    "webpack": "5.97.1",
+    "webpack-cli": "5.1.4"
+  }
+}

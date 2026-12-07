@@ -1,0 +1,22 @@
+version = 1
+SPDX-PackageName = "setup-openartifact"
+SPDX-PackageSupplier = "The OpenArtifact Authors"
+SPDX-PackageDownloadLocation = "https://github.com/M0Rf30/setup-openartifact"
+
+# Generated bundle, lockfiles, JSON that cannot carry comments, the license text and fixture data.
+[[annotations]]
+path = [
+  "dist/**",
+  "package-lock.json",
+  "package.json",
+  "tsconfig.json",
+  "LICENSE",
+  "fixtures/npm/**",
+  "fixtures/pip/**",
+  "fixtures/go/go.mod",
+  "fixtures/go/go.sum",
+  ".gitignore",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "The OpenArtifact Authors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

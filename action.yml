@@ -1,0 +1,125 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Setup OpenArtifact dependency cache
+description: >-
+  Run an ephemeral OpenArtifact inside the job as a dependency proxy. Blobs are
+  shared between jobs through GitHub Actions Cache (github-actions storage backend).
+author: OpenArtifact
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  version:
+    description: OpenArtifact release to run (without the leading v).
+    default: '0.27.0'
+  sha256:
+    description: Expected sha256 of the release archive. Default is the SHA256SUMS file of the release.
+    default: ''
+  publish:
+    description: >-
+      Publish blobs and the database snapshot to the Actions cache. true only in a
+      trusted publisher job (push to the default branch); pull requests only read.
+    default: 'false'
+  publish-mode:
+    description: 'on-close (upload when the server stops) or immediate (upload as blobs arrive). Needs publish: true.'
+    default: 'on-close'
+  publish-grace:
+    description: >-
+      Upper bound in seconds the post step may keep the server running before
+      shutdown so that publish-mode immediate can drain a large first upload (the
+      server's own final flush is capped at two minutes). The wait is estimated from
+      the number of newly stored blobs and is zero when nothing new was stored.
+    default: '0'
+  fail-on-unpublished:
+    description: Fail the job when the shutdown flush leaves blobs unpublished (publisher jobs).
+    default: 'false'
+  concurrent-jobs:
+    description: >-
+      Maximum number of jobs sharing the cache at once, the same everywhere. Each job
+      takes this share of the 1200 lookups per minute.
+    default: '1'
+  concurrent-publishers:
+    description: Maximum simultaneous publishers (shares the 150 write requests per minute). Server default is concurrent-jobs.
+    default: ''
+  storage-options:
+    description: Extra github-actions storage options as key=value,key=value (prefix, maxBlobBytes, maxLocalBytes, ...).
+    default: ''
+  repositories:
+    description: >-
+      Declarative manifest (YAML, openartifact.io/v1 Repository documents) applied to the server.
+      Default: anonymous-read proxies for npm, PyPI, Maven Central, Go and Docker Hub.
+    default: ''
+  npm-repository:
+    description: Repository clients use for npm (default is the first proxy or group of that format in the manifest).
+    default: ''
+  pypi-repository:
+    description: Repository clients use for PyPI.
+    default: ''
+  go-repository:
+    description: Repository clients use for Go modules.
+    default: ''
+  maven-repository:
+    description: Repository clients use for Maven.
+    default: ''
+  docker-repository:
+    description: Repository used for the docker-prefix output.
+    default: ''
+  snapshot:
+    description: Restore the database snapshot at start and (publisher) save it at the end.
+    default: 'true'
+  snapshot-prefix:
+    description: Cache key prefix of the database snapshot.
+    default: 'setup-openartifact-db'
+  default-branch:
+    description: Branch whose snapshot is the fallback of other refs.
+    default: 'main'
+  configure-clients:
+    description: Export NPM_CONFIG_REGISTRY, PIP_INDEX_URL, UV_DEFAULT_INDEX, YARN_NPM_REGISTRY_SERVER and GOPROXY for the following steps.
+    default: 'true'
+  maven:
+    description: Write ~/.m2/settings.xml with a mirror of Maven Central (skipped when the file exists).
+    default: 'false'
+  host:
+    description: Listen address. Use 0.0.0.0 to reach the server from containers.
+    default: '127.0.0.1'
+  port:
+    description: Listen port.
+    default: '8080'
+  shutdown-timeout:
+    description: Seconds the server may take to stop gracefully.
+    default: '150'
+
+outputs:
+  url:
+    description: Origin of the server.
+  npm-registry:
+    description: npm registry URL.
+  pypi-index:
+    description: pip index URL (simple index).
+  goproxy:
+    description: GOPROXY value.
+  maven-mirror:
+    description: Maven mirror URL.
+  docker-registry:
+    description: host:port of the registry.
+  docker-prefix:
+    description: Image reference prefix, e.g. 127.0.0.1:8080/dockerhub (docker pull <prefix>/library/alpine:3.20).
+  storage-path:
+    description: Directory of the job-local blob store.
+  log-file:
+    description: Path of the server log (JSON lines).
+  snapshot-restored:
+    description: 'true when a database snapshot was restored.'
+  snapshot-key:
+    description: Cache key of the restored snapshot.
+  startup-seconds:
+    description: Seconds the main step took.
+
+runs:
+  using: node24
+  main: dist/main/index.js
+  post: dist/post/index.js
+  post-if: always()

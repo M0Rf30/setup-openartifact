@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Publisher job A installs the fixture projects through the action and publishes
+# blobs plus the database snapshot to the Actions cache. Reader job B runs on a
+# fresh runner with upstream registries blackholed, restores, installs again, and
+# asserts that the blobs came from the Actions cache.
+name: E2E
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publisher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: oa
+        uses: ./
+        with:
+          # Pull requests only read (their cache entries would displace main's).
+          publish: ${{ github.event_name != 'pull_request' }}
+          publish-mode: immediate
+          publish-grace: "900"
+          fail-on-unpublished: ${{ github.event_name != 'pull_request' }}
+      - name: Install fixtures through OpenArtifact
+        run: scripts/install-fixtures.sh | tee "$RUNNER_TEMP/install.txt"
+      - name: Report
+        run: |
+          {
+            echo "### publisher installs"
+            sed 's/^/- /' "$RUNNER_TEMP/install.txt"
+            echo "- snapshot restored: ${{ steps.oa.outputs.snapshot-restored }}"
+            echo "- server ready in ${{ steps.oa.outputs.startup-seconds }}s"
+          } >> "$GITHUB_STEP_SUMMARY"
+          find "${{ steps.oa.outputs.storage-path }}" -type f | wc -l | sed 's/^/local blob files: /'
+
+  reader:
+    needs: publisher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Blackhole the upstream registries
+        # The OpenArtifact server resolves these through /etc/hosts too, so any
+        # upstream fetch fails with connection refused. Actions cache hosts stay reachable.
+        run: |
+          hosts="registry.npmjs.org pypi.org files.pythonhosted.org proxy.golang.org sum.golang.org repo.maven.apache.org repo1.maven.org registry-1.docker.io"
+          for h in $hosts; do echo "127.0.0.1 $h"; echo "::1 $h"; done | sudo tee -a /etc/hosts >/dev/null
+          ! curl -fsS --max-time 5 https://registry.npmjs.org/express >/dev/null 2>&1 || { echo "upstream still reachable"; exit 1; }
+      - id: oa
+        uses: ./
+        with:
+          publish: "false"
+      - name: Snapshot was restored
+        run: |
+          test "${{ steps.oa.outputs.snapshot-restored }}" = true || { echo "::error::no database snapshot restored"; exit 1; }
+      - name: Install fixtures through OpenArtifact (upstream blocked)
+        run: scripts/install-fixtures.sh | tee "$RUNNER_TEMP/install.txt"
+      - name: Assert blobs came from the Actions cache, not upstream
+        env:
+          URL: ${{ steps.oa.outputs.url }}
+          STORAGE: ${{ steps.oa.outputs.storage-path }}
+          LOG: ${{ steps.oa.outputs.log-file }}
+        run: |
+          set -euo pipefail
+          files="$(find "$STORAGE" -type f -not -path '*/spool/*' | wc -l)"
+          gets="$(curl -fsS "$URL/metrics" | awk '/^openartifact_blob_operation_duration_seconds_count\{.*operation="get"/ {s+=$2} END {print s+0}')"
+          echo "blob files filled into the empty local store: $files"
+          echo "blob get operations: $gets"
+          curl -fsS "$URL/metrics" | grep '^openartifact_blob_operation_duration_seconds_count' || true
+          # The local store started empty and upstream was unreachable, so every
+          # blob file in it was filled from the Actions cache.
+          test "$files" -ge 400 || { echo "::error::only $files blobs in the local store"; exit 1; }
+          if grep -Ei '"level":"(warn|error)".*(upstream|dial tcp|no such host|connection refused)' "$LOG" | grep -v 'GitHub cache'; then
+            echo "::error::the server tried to reach an upstream"; exit 1
+          fi
+          {
+            echo "### reader installs (upstream blocked)"
+            sed 's/^/- /' "$RUNNER_TEMP/install.txt"
+            echo "- server ready in ${{ steps.oa.outputs.startup-seconds }}s"
+            echo "- blob files filled from the Actions cache: $files"
+          } >> "$GITHUB_STEP_SUMMARY"
