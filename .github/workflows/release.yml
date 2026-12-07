@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Pushing a tag `vX.Y.Z` publishes a GitHub release with a source-free bundle of
+# the action (action.yml, dist/, LICENSE, README.md), its SHA-256 sum, a keyless
+# cosign signature and a build provenance attestation. Run by hand on a branch it
+# only checks and packages (a dry run: nothing is published, signed or attested).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" = tag ]; then
+            [ "$REF_NAME" = "v$version" ] || { echo "::error::tag $REF_NAME does not match package.json version $version"; exit 1; }
+            git merge-base --is-ancestor HEAD origin/main || { echo "::error::tag $REF_NAME is not on main"; exit 1; }
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: dist/ is what the sources build to
+        run: |
+          npm run build
+          git diff --exit-code --stat -- dist || { echo "::error::dist/ is out of date: run npm run build and commit it"; exit 1; }
+          test -z "$(git status --porcelain -- dist)" || { echo "::error::untracked files in dist/"; exit 1; }
+
+  release:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # keyless cosign signing and the attestation
+      attestations: write
+    env:
+      BUNDLE: setup-oa-v${{ needs.check.outputs.version }}.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Package the action
+        run: |
+          # Reproducible: sorted names, fixed owner, the commit's timestamp.
+          tar --sort=name --owner=0 --group=0 --numeric-owner \
+            --mtime="@$(git log -1 --format=%ct)" \
+            --transform "s,^,setup-oa-v${{ needs.check.outputs.version }}/," \
+            -czf "$BUNDLE" action.yml dist LICENSE README.md
+          sha256sum "$BUNDLE" | tee "$BUNDLE.sha256"
+          tar -tzf "$BUNDLE"
+      - if: github.ref_type == 'tag'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - if: github.ref_type == 'tag'
+        name: Sign the bundle (cosign keyless)
+        run: cosign sign-blob --yes --bundle "$BUNDLE.sigstore.json" "$BUNDLE"
+      - if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.BUNDLE }}
+      - if: github.ref_type == 'tag'
+        name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" "$BUNDLE" "$BUNDLE.sha256" "$BUNDLE.sigstore.json" \
+            --verify-tag --title "$TAG" --generate-notes

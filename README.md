@@ -4,18 +4,17 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# setup-openartifact
+# setup-oa
 
 A JavaScript GitHub Action (node24) for [OpenArtifact](https://github.com/openartifact/openartifact),
-the self-hosted artifact repository. Prototype for
-[openartifact/openartifact#280](https://github.com/openartifact/openartifact/issues/280). It has two modes:
+the self-hosted artifact repository ([openartifact/openartifact#280](https://github.com/openartifact/openartifact/issues/280)). It has two modes:
 
 | mode | what it does | selected by |
 |---|---|---|
 | [**connect**](#connect-mode) | Logs a job in to **your** OpenArtifact server (OIDC, no stored secret) and installs a checksum-verified `oa`. Optionally points the package managers at it, checks lockfiles, uploads, builds and promotes release bundles. | `server-url` is set (default) |
 | [**ephemeral**](#ephemeral-mode) | Runs a throwaway server inside the job as a dependency proxy whose blobs live in the GitHub Actions Cache. Nothing to host. | no `server-url`, or `mode: ephemeral` |
 
-> **Status: prototype.** Both modes run end to end in this repository's workflows
+> **Status: pre-1.0, no release yet.** Both modes run end to end in this repository's workflows
 > ([connect](.github/workflows/connect-e2e.yml) against OpenArtifact 0.27.0 in a service container,
 > [ephemeral](.github/workflows/e2e.yml)). The measured numbers in [Ephemeral mode](#measured) say it does
 > not beat a plain `actions/cache` for install speed; read them before adopting it.
@@ -31,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: M0Rf30/setup-openartifact@main        # pin a commit SHA in real use
+      - uses: openartifact/setup-oa@<full-commit-sha>  # pin a commit SHA, see "Releases"
         with:
           server-url: https://oa.example.com
           clients: |
@@ -90,7 +89,7 @@ Outputs by client: `npm-registry`, `pypi-index`, `goproxy`, `docker-registry`, `
 ### Checks, uploads, bundles, promotion
 
 ```yaml
-- uses: M0Rf30/setup-openartifact@main
+- uses: openartifact/setup-oa@<full-commit-sha>
   with:
     server-url: https://oa.example.com
     check: "true"                                  # before the build installs anything
@@ -98,7 +97,7 @@ Outputs by client: `npm-registry`, `pypi-index`, `goproxy`, `docker-registry`, `
     check-lockfile: package-lock.json
     check-fail-on-vulnerable: "true"               # oa 0.27.0 and the server's OSV mirror
 - run: npm ci && npm run build
-- uses: M0Rf30/setup-openartifact@main            # a second call: the login is repeated, the operations differ
+- uses: openartifact/setup-oa@<full-commit-sha>            # a second call: the login is repeated, the operations differ
   with:
     server-url: https://oa.example.com
     upload: "true"
@@ -184,7 +183,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: M0Rf30/setup-openartifact@main   # pin a commit SHA in real use
+      - uses: openartifact/setup-oa@<full-commit-sha>  # pin a commit SHA, see "Releases"
       - run: npm ci        # NPM_CONFIG_REGISTRY, PIP_INDEX_URL, GOPROXY are already set
       - run: pip install -r requirements.txt
       - run: go mod download
@@ -201,7 +200,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: M0Rf30/setup-openartifact@main
+      - uses: openartifact/setup-oa@<full-commit-sha>
         with:
           publish: "true"
           publish-mode: immediate     # on-close is capped at ~150 blobs, see below
@@ -213,7 +212,7 @@ jobs:
 Maven (`maven: "true"` writes `~/.m2/settings.xml` with a `mirrorOf *` mirror unless the file exists):
 
 ```yaml
-- uses: M0Rf30/setup-openartifact@main
+- uses: openartifact/setup-oa@<full-commit-sha>
   with: { maven: "true" }
 - run: mvn -B verify
 ```
@@ -223,7 +222,7 @@ name instead (the `docker-prefix` output, `127.0.0.1:8080/dockerhub` by default;
 
 ```yaml
 - id: oa
-  uses: M0Rf30/setup-openartifact@main
+  uses: openartifact/setup-oa@<full-commit-sha>
 - run: docker pull ${{ steps.oa.outputs.docker-prefix }}/library/alpine:3.20
 ```
 
@@ -256,7 +255,7 @@ GitHub scopes cache entries to the ref, a PR can read `main`'s entries but canno
 count against the repository's cache quota and can displace `main`'s.
 
 * `publish: false` is **client policy, not a reduced grant**: the runtime token still lets any code in the job write cache entries.
-* The database snapshot key is `setup-openartifact-db-<os>-v<server version>-pg<major>-<ref>-<run id>-<attempt>`. Restore tries the same ref, then `refs/heads/<default branch>`. The Postgres major version and server version are part of the key because a dump does not restore across them.
+* The database snapshot key is `setup-openartifact-db-<os>-v<server version>-pg<major>-<ref>-<run id>-<attempt>`. Restore tries the same ref, then `refs/heads/<default branch>`. The `setup-openartifact-db` prefix predates the repository's name `setup-oa` and stays: renaming it would orphan every existing snapshot. The Postgres major version and server version are part of the key because a dump does not restore across them.
 * A restored database does not need to be complete: blobs missing from the cache are fetched from the upstream and stored locally again. Unpublished blobs therefore cost time, not correctness.
 
 ## Rate limits and what they mean
@@ -284,18 +283,18 @@ From the OpenArtifact doc, and what this action does about them:
 ## Measured
 
 `ubuntu-24.04`, fixture: npm (408 packages, `npm ci`), pip (13 pins), go (3 modules), empty client-side caches.
-[Benchmark workflow](.github/workflows/benchmark.yml), seconds, one run (run-to-run noise is several seconds;
-see the workflow summaries for others):
+Measured with a one-off benchmark workflow (since removed, it is in the git history), seconds, one run (run-to-run noise is several seconds;
+the numbers are not tracked):
 
 | scenario | action setup | npm | pip | go | installs | post step | job total |
 |---|---|---|---|---|---|---|---|
 | no cache (direct from upstream) | | 4 | 5 | 7 | **16** | | 20 |
 | `actions/cache` cold (miss, then save) | | 11 | 5 | 13 | 29 | 3 | 45 |
 | `actions/cache` warm | | 7 | 5 | 12 | **24** | | 39 |
-| setup-openartifact cold, `immediate` publisher | 2 | 9 | 5 | 11 | 25 | **722** | 759 |
-| setup-openartifact cold, `on-close` publisher | 3 | 8 | 5 | 9 | 22 | 122 | 156 |
-| setup-openartifact warm (full cache) | 3 | 25 | 8 | 14 | **47** | 1 | 57 |
-| setup-openartifact warm after `on-close` | 2 | 40 | 11 | 17 | 68 | 1 | 77 |
+| setup-oa cold, `immediate` publisher | 2 | 9 | 5 | 11 | 25 | **722** | 759 |
+| setup-oa cold, `on-close` publisher | 3 | 8 | 5 | 9 | 22 | 122 | 156 |
+| setup-oa warm (full cache) | 3 | 25 | 8 | 14 | **47** | 1 | 57 |
+| setup-oa warm after `on-close` | 2 | 40 | 11 | 17 | 68 | 1 | 77 |
 
 Action start (download, Postgres, snapshot restore, server, declarative apply): about 2.3 s
 (download 1.0, native Postgres 1.6, restore 0.3 + load 0.3, server 0.2, apply 0.1; the first four overlap).
@@ -313,7 +312,31 @@ How to read it:
 * [`ci.yml`](.github/workflows/ci.yml): typecheck, lint, unit tests, `dist/` drift check, REUSE.
 * [`connect-e2e.yml`](.github/workflows/connect-e2e.yml): connect mode against OpenArtifact 0.27.0 (service container and PostgreSQL), provisioned over the admin API with [`scripts/connect-e2e`](scripts/connect-e2e). OIDC login with a trust policy for this repository and no static token; a wrong audience is rejected; npm publish and install, PyPI (twine upload, pip install), Docker (login, push, pull) with the public registries blocked from the runner, raw upload, bundle and promotion through pipeline stages, `oa cp`, `oa check` failing on a missing dependency and on a vulnerable one (the server's OSV mirror serves one advisory), Maven, Gradle, Go, Helm, Cargo and NuGet logins, the static-token path and its failures, the post step (run by hand with [`entrypoint.sh`](scripts/connect-e2e/entrypoint.sh), since a runner runs it only after the last step) removing the Docker login, the Helm repository, the NuGet source and every generated file, and `oa` installs on arm64 Linux, macOS and Windows.
 * [`e2e.yml`](.github/workflows/e2e.yml): publisher installs the fixture and publishes; the reader runs on a fresh runner with the upstream registries rejected by `iptables`, restores, installs again, and asserts that the local blob store was filled from the Actions cache, that `/metrics` shows the blob reads, and that at most 2% of the blobs fell back to the (blocked) upstream after a transient cache read failure (the clients retry, so the installs still pass). It also runs for pull requests, which only read.
-* [`benchmark.yml`](.github/workflows/benchmark.yml): the table above.
+
+## Releases and pinning
+
+Pin the action to a **full commit SHA** and let Dependabot move it:
+
+```yaml
+- uses: openartifact/setup-oa@<full-commit-sha> # v0.1.0
+```
+
+Releases are plain semver tags (`vX.Y.Z`), like the other OpenArtifact satellites; there is no moving major tag
+such as `v0`, because a mutable tag lets whoever controls it change what runs with your `id-token: write`.
+`dist/` is committed and CI fails if it differs from a fresh build, so a SHA is exactly what runs.
+
+Each release ([`release.yml`](.github/workflows/release.yml)) carries `setup-oa-vX.Y.Z.tar.gz` (`action.yml`, `dist/`, `LICENSE`, `README.md`),
+its `.sha256`, a keyless cosign bundle and a GitHub build provenance attestation. Verify one with:
+
+```sh
+gh attestation verify setup-oa-v0.1.0.tar.gz --repo openartifact/setup-oa
+cosign verify-blob setup-oa-v0.1.0.tar.gz --bundle setup-oa-v0.1.0.tar.gz.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/openartifact/setup-oa/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+To cut a release: bump `version` in `package.json` (and `package-lock.json`) in a pull request, merge it, then push the tag
+`v<version>` on `main`. The workflow refuses a tag that does not match `package.json` or is not on `main`.
 
 ## Limitations
 

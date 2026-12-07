@@ -64,7 +64,6 @@ export async function postEphemeral(): Promise<void> {
           io: () => processIo(state.pid),
           alive: () => isAlive(state.pid),
           pollMs: 2000,
-          onSample: (at, bytes) => core.info(`publish-grace: ${at}s, server I/O ${Math.round(bytes / 1024)} KiB in the last interval`),
         });
         core.info(`publish-grace: ${result.reason} after ${result.waitedSec}s`);
         rows.push(['publish grace', `${result.waitedSec}s (${result.reason})`]);
