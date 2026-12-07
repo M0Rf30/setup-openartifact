@@ -112,14 +112,12 @@ async function main(): Promise<void> {
     publish: inputs.publish,
     publishMode: inputs.publishMode,
     publishGraceSec: inputs.publishGraceSec,
-    publishers: Number(inputs.concurrentPublishers || inputs.concurrentJobs),
     failOnUnpublished: inputs.failOnUnpublished,
     shutdownTimeoutSec: inputs.shutdownTimeoutSec,
     snapshotFile: inputs.snapshot ? dumpFile : undefined,
     snapshotSaveKey: inputs.snapshot ? keys.save : undefined,
     snapshotRestored: restoredKey,
     pg: { binDir: pg.binDir, dataDir: pg.dataDir, port: pg.port, user: pg.user, database: pg.database, passFile: pg.passFile, major: pg.major },
-    readyAt: 0,
     timings,
   };
   saveState(state);
@@ -223,7 +221,6 @@ async function main(): Promise<void> {
   core.setOutput('startup-seconds', String(since(t0)));
 
   state.ready = true;
-  state.readyAt = Date.now();
   state.timings = timings;
   timings['total'] = since(t0);
   saveState(state);

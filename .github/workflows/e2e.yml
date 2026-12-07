@@ -44,6 +44,9 @@ jobs:
             echo "- server ready in ${{ steps.oa.outputs.startup-seconds }}s"
           } >> "$GITHUB_STEP_SUMMARY"
           find "${{ steps.oa.outputs.storage-path }}" -type f | wc -l | sed 's/^/local blob files: /'
+          find "${{ steps.oa.outputs.storage-path }}" -type f | sed -E 's/.*\.//' | sort | uniq -c | sort -rn | head -5
+          find "${{ steps.oa.outputs.storage-path }}" -maxdepth 2 | head -8
+          curl -fsS "${{ steps.oa.outputs.url }}/metrics" | grep '^# TYPE openartifact' | cut -d' ' -f3 | tr '\n' ' '
 
   reader:
     needs: publisher

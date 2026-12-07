@@ -6,12 +6,12 @@ import * as core from '@actions/core';
 import { readFileSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { scrapeMetrics } from './lib/api.ts';
-import { since, sleep } from './lib/exec.ts';
+import { since } from './lib/exec.ts';
 import { dumpDatabase, stopPostgres } from './lib/postgres.ts';
 import { isAlive, stopServer, tailLog } from './lib/server.ts';
 import { findIncompletePublication, findProblems, parseLog, redact } from './lib/serverlog.ts';
 import { parseMetrics, sumMetric } from './lib/metrics.ts';
-import { graceSeconds } from './lib/grace.ts';
+import { processIo, waitUntilIdle } from './lib/idle.ts';
 import { saveSnapshot } from './lib/snapshot.ts';
 import { loadState } from './lib/state.ts';
 
@@ -54,19 +54,19 @@ async function post(): Promise<void> {
       }
       // Immediate publishing keeps uploading while the job runs; a large first
       // warm-up needs more time than the bounded shutdown flush gives it.
-      if (state.publish && state.publishMode === 'immediate' && state.publishGraceSec > 0 && isAlive(state.pid)) {
-        const wait = graceSeconds({
-          puts: counters.puts,
-          publishers: state.publishers,
-          elapsedSec: (Date.now() - state.readyAt) / 1000,
+      rows.push(['new blobs stored', String(counters.puts)]);
+      if (state.publish && state.publishMode === 'immediate' && state.publishGraceSec > 0 && counters.puts > 0 && isAlive(state.pid)) {
+        core.info(`publish-grace: waiting up to ${state.publishGraceSec}s for ${counters.puts} new blobs to upload`);
+        const result = await waitUntilIdle({
           maxSec: state.publishGraceSec,
+          windowSec: 30,
+          thresholdBytes: 256 * 1024,
+          io: () => processIo(state.pid),
+          alive: () => isAlive(state.pid),
+          pollMs: 2000,
         });
-        rows.push(['new blobs stored', String(counters.puts)]);
-        if (wait > 0) {
-          core.info(`publish-grace: ${counters.puts} new blobs to publish, keeping the server up for ${wait}s`);
-          await sleep(wait * 1000);
-        }
-        rows.push(['publish grace', `${wait}s`]);
+        core.info(`publish-grace: ${result.reason} after ${result.waitedSec}s`);
+        rows.push(['publish grace', `${result.waitedSec}s (${result.reason})`]);
       }
     }
   }

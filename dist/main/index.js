@@ -76099,14 +76099,12 @@ async function main() {
     publish: inputs.publish,
     publishMode: inputs.publishMode,
     publishGraceSec: inputs.publishGraceSec,
-    publishers: Number(inputs.concurrentPublishers || inputs.concurrentJobs),
     failOnUnpublished: inputs.failOnUnpublished,
     shutdownTimeoutSec: inputs.shutdownTimeoutSec,
     snapshotFile: inputs.snapshot ? dumpFile : void 0,
     snapshotSaveKey: inputs.snapshot ? keys.save : void 0,
     snapshotRestored: restoredKey,
     pg: { binDir: pg.binDir, dataDir: pg.dataDir, port: pg.port, user: pg.user, database: pg.database, passFile: pg.passFile, major: pg.major },
-    readyAt: 0,
     timings
   };
   saveState2(state3);
@@ -76201,7 +76199,6 @@ async function main() {
   setOutput("snapshot-key", restoredKey ?? "");
   setOutput("startup-seconds", String(since(t0)));
   state3.ready = true;
-  state3.readyAt = Date.now();
   state3.timings = timings;
   timings["total"] = since(t0);
   saveState2(state3);

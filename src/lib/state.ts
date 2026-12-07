@@ -17,10 +17,6 @@ export interface State {
   publish: boolean;
   publishMode: string;
   publishGraceSec: number;
-  /** Simultaneous publishers sharing the write budget. */
-  publishers: number;
-  /** Date.now() when the server became ready. */
-  readyAt: number;
   failOnUnpublished: boolean;
   shutdownTimeoutSec: number;
   snapshotFile?: string;

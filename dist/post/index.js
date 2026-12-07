@@ -28902,7 +28902,7 @@ function getState(name) {
 }
 
 // src/post.ts
-import { readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
 import { rm as rm2 } from "node:fs/promises";
 
 // src/lib/api.ts
@@ -29064,13 +29064,37 @@ function sumMetric(samples, name, match3 = {}) {
   return total;
 }
 
-// src/lib/grace.ts
-var SECONDS_PER_PUBLISH = 0.8;
-var SERVER_FLUSH_WINDOW_SEC = 120;
-function graceSeconds(opts) {
-  const needed = opts.puts * SECONDS_PER_PUBLISH * opts.publishers * 1.1;
-  const remaining = needed - opts.elapsedSec - SERVER_FLUSH_WINDOW_SEC;
-  return Math.max(0, Math.min(opts.maxSec, Math.ceil(remaining)));
+// src/lib/idle.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+function processIo(pid) {
+  try {
+    const text = readFileSync2(`/proc/${pid}/io`, "utf8");
+    const num = (name) => Number(new RegExp(`^${name}: (\\d+)$`, "m").exec(text)?.[1] ?? NaN);
+    const total = num("rchar") + num("wchar");
+    return Number.isFinite(total) ? total : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function waitUntilIdle(o) {
+  const start = Date.now();
+  let windowStart = start;
+  let windowIo = o.io();
+  for (; ; ) {
+    await sleep(o.pollMs);
+    const now = Date.now();
+    const elapsed = (now - start) / 1e3;
+    const waitedSec = Math.round(elapsed);
+    if (!o.alive()) return { waitedSec, reason: "exited" };
+    if (elapsed >= o.maxSec) return { waitedSec, reason: "cap" };
+    const io = o.io();
+    if (io === void 0 || windowIo === void 0) return { waitedSec, reason: "idle" };
+    if (now - windowStart >= o.windowSec * 1e3) {
+      if (io - windowIo < o.thresholdBytes) return { waitedSec, reason: "idle" };
+      windowStart = now;
+      windowIo = io;
+    }
+  }
 }
 
 // node_modules/@actions/cache/lib/cache.js
@@ -68913,19 +68937,19 @@ async function post() {
         info(`blob ${k}: ${v}`);
         rows.push([`blob ${k}`, String(v)]);
       }
-      if (state3.publish && state3.publishMode === "immediate" && state3.publishGraceSec > 0 && isAlive(state3.pid)) {
-        const wait = graceSeconds({
-          puts: counters.puts,
-          publishers: state3.publishers,
-          elapsedSec: (Date.now() - state3.readyAt) / 1e3,
-          maxSec: state3.publishGraceSec
+      rows.push(["new blobs stored", String(counters.puts)]);
+      if (state3.publish && state3.publishMode === "immediate" && state3.publishGraceSec > 0 && counters.puts > 0 && isAlive(state3.pid)) {
+        info(`publish-grace: waiting up to ${state3.publishGraceSec}s for ${counters.puts} new blobs to upload`);
+        const result = await waitUntilIdle({
+          maxSec: state3.publishGraceSec,
+          windowSec: 30,
+          thresholdBytes: 256 * 1024,
+          io: () => processIo(state3.pid),
+          alive: () => isAlive(state3.pid),
+          pollMs: 2e3
         });
-        rows.push(["new blobs stored", String(counters.puts)]);
-        if (wait > 0) {
-          info(`publish-grace: ${counters.puts} new blobs to publish, keeping the server up for ${wait}s`);
-          await sleep(wait * 1e3);
-        }
-        rows.push(["publish grace", `${wait}s`]);
+        info(`publish-grace: ${result.reason} after ${result.waitedSec}s`);
+        rows.push(["publish grace", `${result.waitedSec}s (${result.reason})`]);
       }
     }
   }
@@ -68940,7 +68964,7 @@ async function post() {
   }
   let logText = "";
   try {
-    logText = readFileSync2(state3.logFile, "utf8");
+    logText = readFileSync3(state3.logFile, "utf8");
   } catch {
   }
   const lines = parseLog(logText);

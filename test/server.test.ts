@@ -4,7 +4,6 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { graceSeconds } from '../src/lib/grace.ts';
 import { parseMetrics, sumMetric } from '../src/lib/metrics.ts';
 import { serverEnv, type ServerConfig } from '../src/lib/server.ts';
 import { findIncompletePublication, findProblems, parseLog, redact } from '../src/lib/serverlog.ts';
@@ -98,14 +97,4 @@ test('metrics parsing sums matching label sets', () => {
   const s = parseMetrics(text);
   assert.equal(sumMetric(s, 'openartifact_blob_operation_duration_seconds_count', { operation: 'get' }), 9);
   assert.equal(sumMetric(s, 'openartifact_blob_operation_duration_seconds_count', { result: 'ok' }), 10);
-});
-
-test('publish grace is zero for a warm job and bounded for a large first upload', () => {
-  assert.equal(graceSeconds({ puts: 0, publishers: 1, elapsedSec: 60, maxSec: 900 }), 0);
-  // 100 blobs need ~88s: the 120s final flush covers it.
-  assert.equal(graceSeconds({ puts: 100, publishers: 1, elapsedSec: 0, maxSec: 900 }), 0);
-  // 500 blobs need ~440s; 60s already elapsed and 120s of final flush remain.
-  const grace = graceSeconds({ puts: 500, publishers: 1, elapsedSec: 60, maxSec: 900 });
-  assert.ok(grace >= 260 && grace <= 261, `grace ${grace}`);
-  assert.equal(graceSeconds({ puts: 5000, publishers: 1, elapsedSec: 60, maxSec: 300 }), 300);
 });

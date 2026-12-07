@@ -30,8 +30,8 @@ inputs:
     description: >-
       Upper bound in seconds the post step may keep the server running before
       shutdown so that publish-mode immediate can drain a large first upload (the
-      server's own final flush is capped at two minutes). The wait is estimated from
-      the number of newly stored blobs and is zero when nothing new was stored.
+      server's own final flush is capped at two minutes). The wait ends early once
+      the server has stopped uploading, and is skipped when nothing new was stored.
     default: '0'
   fail-on-unpublished:
     description: Fail the job when the shutdown flush leaves blobs unpublished (publisher jobs).
