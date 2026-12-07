@@ -19,6 +19,8 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 dir="${RUNNER_TEMP:?}/oa-entrypoint"
 mkdir -p "$dir"
+# The runner creates these files; the toolkit appends to them.
+touch "$dir/env" "$dir/path" "$dir/output" "$dir/summary"
 
 # The value of a saved state key (core.saveState writes `key<<delimiter` blocks).
 state_value() {

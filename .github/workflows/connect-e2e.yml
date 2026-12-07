@@ -511,7 +511,12 @@ jobs:
       - name: maven
         run: |
           test -f '${{ steps.login.outputs.maven-settings }}'
-          mvn -B -q -Dmaven.repo.local="$RUNNER_TEMP/m2" dependency:get -Dartifact=org.apache.commons:commons-lang3:3.14.0 -Dtransitive=false
+          # The first fetch of a plugin through a cold proxy can fail ("No plugin found for prefix"); a second one finds it cached.
+          for attempt in 1 2 3; do
+            mvn -B -q -Dmaven.repo.local="$RUNNER_TEMP/m2" dependency:get -Dartifact=org.apache.commons:commons-lang3:3.14.0 -Dtransitive=false && break
+            test "$attempt" -lt 3 || exit 1
+            sleep 5
+          done
           test -f "$RUNNER_TEMP/m2/org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar"
       - name: gradle
         run: |
