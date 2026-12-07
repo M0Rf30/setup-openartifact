@@ -190,3 +190,5 @@ npm run build      # rewrites dist/, which is committed; CI fails if it is stale
 ```
 
 AGPL-3.0-or-later, like OpenArtifact.
+
+<!-- pull request flow check -->
