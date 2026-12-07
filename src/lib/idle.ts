@@ -15,8 +15,6 @@ export interface IdleOptions {
   io: () => number | undefined;
   alive: () => boolean;
   pollMs: number;
-  /** Called every windowSec/6 with the elapsed seconds and the I/O of that interval. */
-  onSample?: (elapsedSec: number, ioBytes: number) => void;
 }
 
 export interface IdleResult {
@@ -46,8 +44,6 @@ export async function waitUntilIdle(o: IdleOptions): Promise<IdleResult> {
   const start = Date.now();
   let windowStart = start;
   let windowIo = o.io();
-  let sampleAt = start;
-  let sampleIo = windowIo;
   for (;;) {
     await sleep(o.pollMs);
     const now = Date.now();
@@ -56,12 +52,7 @@ export async function waitUntilIdle(o: IdleOptions): Promise<IdleResult> {
     if (!o.alive()) return { waitedSec, reason: 'exited' };
     if (elapsed >= o.maxSec) return { waitedSec, reason: 'cap' };
     const io = o.io();
-    if (io === undefined || windowIo === undefined || sampleIo === undefined) return { waitedSec, reason: 'idle' };
-    if (o.onSample && now - sampleAt >= (o.windowSec * 1000) / 6) {
-      o.onSample(waitedSec, io - sampleIo);
-      sampleAt = now;
-      sampleIo = io;
-    }
+    if (io === undefined || windowIo === undefined) return { waitedSec, reason: 'idle' };
     if (now - windowStart >= o.windowSec * 1000) {
       if (io - windowIo < o.thresholdBytes) return { waitedSec, reason: 'idle' };
       windowStart = now;

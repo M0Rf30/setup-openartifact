@@ -1,7 +1,7 @@
 version = 1
-SPDX-PackageName = "setup-openartifact"
+SPDX-PackageName = "setup-oa"
 SPDX-PackageSupplier = "The OpenArtifact Authors"
-SPDX-PackageDownloadLocation = "https://github.com/M0Rf30/setup-openartifact"
+SPDX-PackageDownloadLocation = "https://github.com/openartifact/setup-oa"
 
 # Generated bundle, lockfiles, JSON that cannot carry comments, the license text and fixture data.
 [[annotations]]

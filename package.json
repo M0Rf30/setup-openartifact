@@ -1,9 +1,17 @@
 {
-  "name": "setup-openartifact",
+  "name": "setup-oa",
   "version": "0.1.0",
   "private": true,
-  "description": "Run an ephemeral OpenArtifact as a dependency proxy cache inside a GitHub Actions job",
+  "description": "GitHub Action for OpenArtifact: connect a job to a server (OIDC), or run an ephemeral dependency proxy cache",
   "license": "AGPL-3.0-or-later",
+  "homepage": "https://github.com/openartifact/setup-oa#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/openartifact/setup-oa.git"
+  },
+  "bugs": {
+    "url": "https://github.com/openartifact/setup-oa/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=24"
