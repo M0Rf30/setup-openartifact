@@ -59,11 +59,12 @@ async function post(): Promise<void> {
         core.info(`publish-grace: waiting up to ${state.publishGraceSec}s for ${counters.puts} new blobs to upload`);
         const result = await waitUntilIdle({
           maxSec: state.publishGraceSec,
-          windowSec: 30,
+          windowSec: 60,
           thresholdBytes: 256 * 1024,
           io: () => processIo(state.pid),
           alive: () => isAlive(state.pid),
           pollMs: 2000,
+          onSample: (at, bytes) => core.info(`publish-grace: ${at}s, server I/O ${Math.round(bytes / 1024)} KiB in the last interval`),
         });
         core.info(`publish-grace: ${result.reason} after ${result.waitedSec}s`);
         rows.push(['publish grace', `${result.waitedSec}s (${result.reason})`]);

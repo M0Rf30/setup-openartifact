@@ -29080,6 +29080,8 @@ async function waitUntilIdle(o) {
   const start = Date.now();
   let windowStart = start;
   let windowIo = o.io();
+  let sampleAt = start;
+  let sampleIo = windowIo;
   for (; ; ) {
     await sleep(o.pollMs);
     const now = Date.now();
@@ -29088,7 +29090,12 @@ async function waitUntilIdle(o) {
     if (!o.alive()) return { waitedSec, reason: "exited" };
     if (elapsed >= o.maxSec) return { waitedSec, reason: "cap" };
     const io = o.io();
-    if (io === void 0 || windowIo === void 0) return { waitedSec, reason: "idle" };
+    if (io === void 0 || windowIo === void 0 || sampleIo === void 0) return { waitedSec, reason: "idle" };
+    if (o.onSample && now - sampleAt >= o.windowSec * 1e3 / 6) {
+      o.onSample(waitedSec, io - sampleIo);
+      sampleAt = now;
+      sampleIo = io;
+    }
     if (now - windowStart >= o.windowSec * 1e3) {
       if (io - windowIo < o.thresholdBytes) return { waitedSec, reason: "idle" };
       windowStart = now;
@@ -68942,11 +68949,12 @@ async function post() {
         info(`publish-grace: waiting up to ${state3.publishGraceSec}s for ${counters.puts} new blobs to upload`);
         const result = await waitUntilIdle({
           maxSec: state3.publishGraceSec,
-          windowSec: 30,
+          windowSec: 60,
           thresholdBytes: 256 * 1024,
           io: () => processIo(state3.pid),
           alive: () => isAlive(state3.pid),
-          pollMs: 2e3
+          pollMs: 2e3,
+          onSample: (at, bytes) => info(`publish-grace: ${at}s, server I/O ${Math.round(bytes / 1024)} KiB in the last interval`)
         });
         info(`publish-grace: ${result.reason} after ${result.waitedSec}s`);
         rows.push(["publish grace", `${result.waitedSec}s (${result.reason})`]);
