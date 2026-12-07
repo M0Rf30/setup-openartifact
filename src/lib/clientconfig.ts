@@ -304,6 +304,8 @@ function cargo({ c, repo, base, plan }: Build): void {
   const key = name.toUpperCase().replace(/-/g, '_');
   plan.env[`CARGO_REGISTRIES_${key}_INDEX`] = `sparse+${base}/index/`;
   plan.env[`CARGO_REGISTRIES_${key}_TOKEN`] = `Bearer ${c.token}`;
+  // A registry that wants a token (this one always does) needs a credential provider, or cargo stops before it reads the token.
+  plan.env[`CARGO_REGISTRIES_${key}_CREDENTIAL_PROVIDER`] = 'cargo:token';
   plan.outputs['cargo-registry'] = name;
   if (repo.repoType !== 'hosted') {
     plan.warnings.push(

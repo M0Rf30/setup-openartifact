@@ -146,6 +146,7 @@ test('cargo registers a named registry through the environment; the name is made
   const p = plan('cargo', repo('crates.hosted-1', 'cargo', 'hosted'));
   assert.equal(p.env['CARGO_REGISTRIES_CRATES_HOSTED_1_INDEX'], 'sparse+https://oa.example.com/repos/crates.hosted-1/index/');
   assert.equal(p.env['CARGO_REGISTRIES_CRATES_HOSTED_1_TOKEN'], 'Bearer oa_dep_secret');
+  assert.equal(p.env['CARGO_REGISTRIES_CRATES_HOSTED_1_CREDENTIAL_PROVIDER'], 'cargo:token');
   assert.equal(p.outputs['cargo-registry'], 'crates_hosted-1');
   assert.equal(p.warnings.length, 0);
   assert.equal(plan('cargo', repo('c', 'cargo', 'proxy')).warnings.length, 1);
