@@ -115,7 +115,7 @@ jobs:
           # A remote lookup that fails transiently makes the proxy try its upstream
           # (here: connection refused) and the client retry; tolerate a handful.
           attempts="$(grep -Ec 'dial tcp|connection refused|no such host|i/o timeout' "$LOG" || true)"
-          paths="$(grep -E 'proxy upstream request failed' "$LOG" | sed -E 's/.*"path":"([^"]*)".*/\1/' | sort -u | wc -l)"
+          paths="$({ grep -E 'proxy upstream request failed' "$LOG" || true; } | sed -E 's/.*"path":"([^"]*)".*/\1/' | sort -u | wc -l)"
           echo "upstream attempts: $attempts for $paths distinct blobs (of $files)"
           if [ "$paths" -gt 5 ]; then
             echo "::error::the server tried to reach an upstream for $paths blobs"; exit 1
