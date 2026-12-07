@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Installs the same fixture projects (npm 408 packages, pip, go) four ways and
+# records wall times in the job summary:
+#   none           empty client caches, straight from the upstream registries
+#   actions-cache  client caches (~/.npm, pip, GOMODCACHE) kept with actions/cache
+#   oa-cold        setup-openartifact with an empty blob namespace (publisher)
+#   oa-warm        setup-openartifact restoring what oa-cold published (reader)
+# Each run uses its own blob prefix and snapshot key, so cold is cold.
+name: Benchmark
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  BENCH_KEY: bench-${{ github.run_id }}-${{ github.run_attempt }}
+jobs:
+  none:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install npm
+        run: scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: scripts/install-fixtures.sh pip
+      - name: Install go
+        run: scripts/install-fixtures.sh go
+
+  actions-cache-cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/fixture-cache
+          key: ${{ env.BENCH_KEY }}
+      - name: Install npm
+        run: FIXTURE_CACHE_DIR=~/fixture-cache scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: FIXTURE_CACHE_DIR=~/fixture-cache scripts/install-fixtures.sh pip
+      - name: Install go
+        run: FIXTURE_CACHE_DIR=~/fixture-cache scripts/install-fixtures.sh go
+
+  actions-cache-warm:
+    needs: actions-cache-cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/fixture-cache
+          key: ${{ env.BENCH_KEY }}
+          fail-on-cache-miss: true
+      - name: Install npm
+        run: FIXTURE_CACHE_DIR=~/fixture-cache scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: FIXTURE_CACHE_DIR=~/fixture-cache scripts/install-fixtures.sh pip
+      - name: Install go
+        run: FIXTURE_CACHE_DIR=~/fixture-cache scripts/install-fixtures.sh go
+
+  oa-cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup OpenArtifact
+        id: oa
+        uses: ./
+        with:
+          publish: "true"
+          publish-mode: immediate
+          publish-grace: "1500"
+          fail-on-unpublished: "true"
+          snapshot-prefix: ${{ env.BENCH_KEY }}
+          storage-options: prefix=${{ env.BENCH_KEY }}
+      - name: Install npm
+        run: scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: scripts/install-fixtures.sh pip
+      - name: Install go
+        run: scripts/install-fixtures.sh go
+
+  oa-warm:
+    needs: oa-cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup OpenArtifact
+        id: oa
+        uses: ./
+        with:
+          publish: "false"
+          snapshot-prefix: ${{ env.BENCH_KEY }}
+          storage-options: prefix=${{ env.BENCH_KEY }}
+      - name: Install npm
+        run: scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: scripts/install-fixtures.sh pip
+      - name: Install go
+        run: scripts/install-fixtures.sh go
+
+  # Native Postgres (what the action uses) against the docker route it avoids.
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure postgres and server delivery
+        run: |
+          set -euo pipefail
+          now() { date +%s.%N; }
+          el() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'; }
+          ver=0.27.0
+          pgbin="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)"
+
+          t0="$(now)"
+          d="$(mktemp -d)"; echo secret > "$d/pw"
+          "$pgbin/initdb" -D "$d/data" -U oa --pwfile="$d/pw" --auth=scram-sha-256 --no-sync -E UTF8 >/dev/null
+          "$pgbin/pg_ctl" -D "$d/data" -o "-p 54330 -c listen_addresses=127.0.0.1 -c unix_socket_directories=$d -c fsync=off" -l "$d/log" -w start >/dev/null
+          t1="$(now)"
+          "$pgbin/pg_ctl" -D "$d/data" stop >/dev/null
+          native="$(el "$t0" "$t1")"
+
+          t0="$(now)"
+          docker pull -q postgres:16-alpine >/dev/null
+          t1="$(now)"
+          docker run -d --name pg -e POSTGRES_PASSWORD=secret -p 54331:5432 postgres:16-alpine -c fsync=off >/dev/null
+          until docker exec pg pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 0.1; done
+          t2="$(now)"
+          docker_pull="$(el "$t0" "$t1")"; docker_total="$(el "$t0" "$t2")"
+          docker rm -f pg >/dev/null
+
+          t0="$(now)"
+          docker pull -q ghcr.io/openartifact/openartifact:$ver >/dev/null
+          t1="$(now)"
+          image="$(el "$t0" "$t1")"
+
+          t0="$(now)"
+          curl -fsSL -o "$d/oa.tgz" "https://github.com/openartifact/openartifact/releases/download/v$ver/openartifact_${ver}_linux_amd64.tar.gz"
+          tar -xzf "$d/oa.tgz" -C "$d" openartifact
+          t1="$(now)"
+          tarball="$(el "$t0" "$t1")"
+
+          {
+            echo "### startup components"
+            echo "| step | seconds |"
+            echo "|---|---|"
+            echo "| native postgres: initdb + start (pg ${pgbin}) | $native |"
+            echo "| docker postgres:16-alpine: pull | $docker_pull |"
+            echo "| docker postgres:16-alpine: pull + start + ready | $docker_total |"
+            echo "| server as docker image: pull ghcr.io/openartifact/openartifact:$ver | $image |"
+            echo "| server as release tarball: download + extract | $tarball |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: [none, actions-cache-cold, actions-cache-warm, oa-cold, oa-warm, startup]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Wall times from the step timestamps of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" > jobs.json
+          jq -rs '
+            def secs(a; b): ((b | fromdate) - (a | fromdate));
+            def stepx($j; $n): ([$j.steps[] | select(.name == $n) | secs(.started_at; .completed_at)] | first // 0);
+            [.[].jobs[]] | map(select(.name != "report" and .name != "startup")) |
+            ["| scenario | oa setup (start + restore) | npm | pip | go | installs | oa post (drain + stop + dump + save) / cache save | job total |", "|---|---|---|---|---|---|---|---|"] +
+            [ .[] | . as $j |
+              [ $j.name,
+                stepx($j; "Setup OpenArtifact"),
+                stepx($j; "Install npm"), stepx($j; "Install pip"), stepx($j; "Install go"),
+                (stepx($j; "Install npm") + stepx($j; "Install pip") + stepx($j; "Install go")),
+                (stepx($j; "Post Setup OpenArtifact") + stepx($j; "Post Cache")),
+                secs($j.started_at; $j.completed_at) ] |
+              "| " + (map(tostring) | join(" | ")) + " |" ] | .[]
+          ' jobs.json | sed -E '3,$ s/ (-?[0-9]+) \|/ \1s |/g' | tee -a "$GITHUB_STEP_SUMMARY"
