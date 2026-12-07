@@ -544,6 +544,68 @@ jobs:
         if: failure()
         run: docker logs "$(docker ps -aq --filter ancestor=ghcr.io/openartifact/openartifact:0.27.0 | head -1)" 2>&1 | tail -80
 
+  # The post step runs after a job's last step, so this job runs the action's
+  # entrypoints by hand (scripts/connect-e2e/entrypoint.sh) and looks at the
+  # machine in between: logins and files exist after main, are gone after post.
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+      GRADLE_USER_HOME: /home/runner/oa-gradle-home
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Provision the server
+        id: provision
+        run: node scripts/connect-e2e/provision.ts
+        env:
+          REPOSITORY: ${{ github.repository }}
+          AUDIENCE: ${{ env.OA_URL }}
+      - name: Main entrypoint
+        run: scripts/connect-e2e/entrypoint.sh main
+        env:
+          ADMIN_TOKEN: ${{ steps.provision.outputs.admin-token }}
+          CLIENTS: |
+            npm=npm-all
+            maven=maven-central
+            gradle=maven-central
+            docker=docker-hosted
+            helm=helm-hosted
+            nuget=nuget-hosted
+      - name: The logins and files exist
+        run: |
+          scripts/connect-e2e/entrypoint.sh state | tee "$RUNNER_TEMP/connect-state.json" | jq -e '(.files | length) >= 1 and (.undo | length) >= 3 and .dir != null' > /dev/null
+          jq -e '.auths["localhost:8080"]' ~/.docker/config.json > /dev/null
+          helm repo list | grep -q '^helm-hosted'
+          dotnet nuget list source | grep -q openartifact
+          test -d "$(jq -r .dir "$RUNNER_TEMP/connect-state.json")"
+          ls "$(jq -r .dir "$RUNNER_TEMP/connect-state.json")"
+          jq -r '.files[]' "$RUNNER_TEMP/connect-state.json" | while read -r f; do test -f "$f"; done
+          # No credential is written into the generated files.
+          ! grep -rF -- '${{ steps.provision.outputs.admin-token }}' "$(jq -r .dir "$RUNNER_TEMP/connect-state.json")" $(jq -r '.files[]' "$RUNNER_TEMP/connect-state.json")
+      - name: Post entrypoint
+        run: scripts/connect-e2e/entrypoint.sh post
+      - name: The logins and files are gone
+        run: |
+          dir=$(jq -r .dir "$RUNNER_TEMP/connect-state.json")
+          test ! -e "$dir" || { echo "::error::$dir was not removed"; exit 1; }
+          jq -r '.files[]' "$RUNNER_TEMP/connect-state.json" | while read -r f; do test ! -e "$f" || { echo "::error::$f was not removed"; exit 1; }; done
+          ! jq -e '.auths["localhost:8080"]' ~/.docker/config.json > /dev/null 2>&1 || { echo "::error::docker is still logged in"; exit 1; }
+          ! helm repo list 2>/dev/null | grep -q '^helm-hosted' || { echo "::error::the helm repository is still registered"; exit 1; }
+          ! dotnet nuget list source | grep -q openartifact || { echo "::error::the nuget source is still registered"; exit 1; }
+      - name: Server log
+        if: failure()
+        run: docker logs "$(docker ps -aq --filter ancestor=ghcr.io/openartifact/openartifact:0.27.0 | head -1)" 2>&1 | tail -80
+
   # oa installs and the login flow on every runner platform; no server is needed for a static token.
   platforms:
     strategy:
