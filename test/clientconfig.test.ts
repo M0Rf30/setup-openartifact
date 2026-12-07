@@ -113,6 +113,13 @@ test('gradle: a proxy replaces the repositories, a hosted repository is added an
   assert.equal(hosted.files[0]?.path, '/home/runner/.gradle/init.d/setup-openartifact.init.gradle');
 });
 
+test('go: plain http gets no credentials, since cmd/go refuses to send them', () => {
+  const c = { ...ctx(), origin: 'http://localhost:8080' };
+  const p = planClient(c, { client: 'go', repository: 'goproxy' }, repo('goproxy', 'go', 'proxy'));
+  assert.equal(p.env['GOPROXY'], 'http://localhost:8080/repos/goproxy');
+  assert.equal(p.warnings.length, 1);
+});
+
 test('go: hosted keeps direct and skips the checksum database, a proxy does not fall back', () => {
   const hosted = plan('go', repo('gomods', 'go', 'hosted'));
   assert.equal(hosted.env['GOPROXY'], 'https://openartifact:oa_dep_secret@oa.example.com/repos/gomods,direct');

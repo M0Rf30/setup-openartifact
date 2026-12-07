@@ -73,6 +73,10 @@ export async function installOa(opts: { version: string; expectedSha?: string })
   if (cachedDir) {
     const marker = path.join(cachedDir, '.sha256');
     const sha256 = await readFile(marker, 'utf8').then((s) => s.trim(), () => '');
+    // The cached copy was verified when it was downloaded; a pin that disagrees with that digest must not pass.
+    if (opts.expectedSha && sha256 !== opts.expectedSha.toLowerCase()) {
+      throw new Error(`sha256 mismatch for the cached ${asset.file}: expected ${opts.expectedSha.toLowerCase()}, the cached archive had ${sha256 || 'no recorded digest'}`);
+    }
     core.addPath(cachedDir);
     return { version, path: path.join(cachedDir, asset.binary), sha256, cached: true };
   }

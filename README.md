@@ -146,6 +146,7 @@ All inputs are in [`action.yml`](action.yml). The connect ones:
 ### Limitations (connect mode)
 
 * Cargo: only the named registry is configured. Replacing crates.io with a proxy or group needs `[source]` tables, which cargo cannot take from the environment: write a `.cargo/config.toml` (the action warns).
+* Go: `cmd/go` refuses to send credentials to a plain-http proxy. With an `http://` server the action sets `GOPROXY` without them (and warns), so only a repository that allows anonymous reads works; use https for private Go repositories.
 * Maven needs 3.9+ (`MAVEN_ARGS`); Gradle needs a version that runs `init.d` scripts (all current ones). The Gradle init script is replaced on every run and removed afterwards.
 * A job that runs the action twice with the same client keeps the last configuration; the first one's files go in the post step.
 * The server has no REST endpoint that renders client-setup snippets (only the MCP `client_setup` tool), so the action mirrors the URL layout of `internal/clientsetup`. A server release that changes it needs an action release.

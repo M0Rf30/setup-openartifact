@@ -266,7 +266,10 @@ allprojects {
 }
 
 function goClient({ c, repo, base, plan }: Build): void {
-  const url = withCredentials(base, c.username, c.token);
+  // cmd/go refuses to send credentials to an http proxy ("refusing to pass credentials to insecure URL"), so the URL goes out bare.
+  const plain = base.startsWith('http:');
+  const url = plain ? base : withCredentials(base, c.username, c.token);
+  if (plain) plan.warnings.push(`go: ${base} is plain http, which cmd/go will not send credentials to: only a repository that allows anonymous reads works. Serve the repository over https.`);
   if (repo.repoType === 'hosted') {
     // GoBuilder: a hosted repository serves private modules, so the checksum database cannot know them.
     plan.env['GOPROXY'] = `${url},direct`;

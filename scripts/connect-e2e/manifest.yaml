@@ -102,7 +102,8 @@ spec: {format: maven, repo_type: hosted}
 apiVersion: openartifact.io/v1
 kind: Repository
 metadata: {name: go-proxy}
-spec: {format: go, repo_type: proxy, upstream_url: "https://proxy.golang.org", cache_ttl_seconds: 3600}
+# Public: cmd/go does not send credentials to an http server, and this one is http.
+spec: {format: go, repo_type: proxy, upstream_url: "https://proxy.golang.org", public: true, cache_ttl_seconds: 3600}
 ---
 apiVersion: openartifact.io/v1
 kind: Repository

@@ -167,6 +167,7 @@ jobs:
           check: "true"
           check-repository: npm-all
           check-lockfile: fixtures/connect/missing/package-lock.json
+          check-fetch: "true"
       - name: Assert the check failed
         run: |
           test "${{ steps.check-missing.outcome }}" = failure || { echo "::error::oa check passed a lockfile with a missing dependency"; exit 1; }
@@ -180,6 +181,7 @@ jobs:
           check-fail: "false"
           check-repository: npm-all
           check-lockfile: fixtures/connect/missing/package-lock.json
+          check-fetch: "true"
       - name: Assert the report
         run: |
           test "${{ steps.check-lenient.outputs.check-result }}" = failed
@@ -565,6 +567,8 @@ jobs:
         run: |
           oa --format json version | tee version.json
           test "$(jq -r .version version.json)" = 0.27.0
-          test "$(jq -r .os version.json)" = "$(case '${{ runner.os }}' in Linux) echo linux;; macOS) echo darwin;; Windows) echo windows;; esac)"
-          test "$(jq -r .arch version.json)" = "$(case '${{ runner.arch }}' in X64) echo amd64;; ARM64) echo arm64;; esac)"
+          case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; Windows) os=windows ;; esac
+          case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; esac
+          test "$(jq -r .os version.json)" = "$os"
+          test "$(jq -r .arch version.json)" = "$arch"
           test "$OA_SERVER" = https://oa.example.com

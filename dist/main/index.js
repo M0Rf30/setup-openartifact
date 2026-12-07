@@ -36681,7 +36681,9 @@ allprojects {
   plan.outputs["gradle-init-script"] = file;
 }
 function goClient({ c, repo, base, plan }) {
-  const url2 = withCredentials(base, c.username, c.token);
+  const plain = base.startsWith("http:");
+  const url2 = plain ? base : withCredentials(base, c.username, c.token);
+  if (plain) plan.warnings.push(`go: ${base} is plain http, which cmd/go will not send credentials to: only a repository that allows anonymous reads works. Serve the repository over https.`);
   if (repo.repoType === "hosted") {
     plan.env["GOPROXY"] = `${url2},direct`;
     plan.env["GONOSUMDB"] = "*";
@@ -37629,6 +37631,9 @@ async function installOa(opts) {
   if (cachedDir) {
     const marker2 = path7.join(cachedDir, ".sha256");
     const sha256 = await readFile(marker2, "utf8").then((s) => s.trim(), () => "");
+    if (opts.expectedSha && sha256 !== opts.expectedSha.toLowerCase()) {
+      throw new Error(`sha256 mismatch for the cached ${asset.file}: expected ${opts.expectedSha.toLowerCase()}, the cached archive had ${sha256 || "no recorded digest"}`);
+    }
     addPath(cachedDir);
     return { version: version3, path: path7.join(cachedDir, asset.binary), sha256, cached: true };
   }
