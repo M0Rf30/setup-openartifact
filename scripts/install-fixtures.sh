@@ -9,7 +9,7 @@
 # environment (NPM_CONFIG_REGISTRY, PIP_INDEX_URL, GOPROXY), which is how the
 # setup-openartifact action wires them.
 #
-# Usage: scripts/install-fixtures.sh [npm|pip|go|docker ...]   (default: npm pip go)
+# Usage: scripts/install-fixtures.sh [npm|pip|go|maven|docker ...]   (default: npm pip go)
 # docker needs DOCKER_PREFIX, the action's docker-prefix output.
 set -euo pipefail
 
@@ -38,6 +38,13 @@ install_pip() {
 install_go() {
 	rm -rf "$work/go" && cp -r "$root/fixtures/go" "$work/go"
 	(cd "$work/go" && GOMODCACHE="$cache/gomod" GOFLAGS=-modcacherw go mod download && GOMODCACHE="$cache/gomod" GOFLAGS=-modcacherw go build ./...)
+}
+
+install_maven() {
+	# The plugin is pinned: an unpinned goal would resolve the newest one from maven-metadata.xml.
+	mvn --batch-mode --quiet --no-transfer-progress --file "$root/fixtures/maven/pom.xml" -Dmaven.repo.local="$cache/m2" \
+		org.apache.maven.plugins:maven-dependency-plugin:3.8.1:resolve
+	test -f "$cache/m2/org/apache/commons/commons-lang3/3.17.0/commons-lang3-3.17.0.jar"
 }
 
 install_docker() {

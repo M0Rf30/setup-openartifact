@@ -13,6 +13,7 @@ path = [
   "LICENSE",
   "fixtures/npm/**",
   "fixtures/pip/**",
+  "fixtures/maven/**",
   "fixtures/go/go.mod",
   "fixtures/go/go.sum",
   ".gitignore",
