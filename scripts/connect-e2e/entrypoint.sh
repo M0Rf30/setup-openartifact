@@ -26,9 +26,10 @@ touch "$dir/env" "$dir/path" "$dir/output" "$dir/summary"
 state_value() {
   node -e '
     const fs = require("node:fs");
-    const m = fs.readFileSync(process.argv[1], "utf8").match(new RegExp("^" + process.argv[2] + "<<(\\S+)\\n([\\s\\S]*?)\\n\\1$", "m"));
-    if (!m) process.exit(1);
-    process.stdout.write(m[2]);
+    // A key saved twice counts once, with its last value, as the runner reads the file.
+    const all = [...fs.readFileSync(process.argv[1], "utf8").matchAll(new RegExp("^" + process.argv[2] + "<<(\\S+)\\n([\\s\\S]*?)\\n\\1$", "gm"))];
+    if (!all.length) process.exit(1);
+    process.stdout.write(all[all.length - 1][2]);
   ' "$dir/state" "$1"
 }
 
