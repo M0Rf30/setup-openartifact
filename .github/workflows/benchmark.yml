@@ -118,6 +118,51 @@ jobs:
       - name: Install go
         run: scripts/install-fixtures.sh go
 
+  # The default publish-mode: blobs are uploaded when the server stops, within the
+  # server's fixed two-minute flush window. The warm job shows how much of the
+  # cold job's output arrived (its blob put count is what had to be refetched).
+  oa-onclose-cold:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup OpenArtifact
+        uses: ./
+        with:
+          publish: "true"
+          publish-mode: on-close
+          snapshot-prefix: ${{ env.BENCH_KEY }}-onclose
+          storage-options: prefix=${{ env.BENCH_KEY }}-onclose
+      - name: Install npm
+        run: scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: scripts/install-fixtures.sh pip
+      - name: Install go
+        run: scripts/install-fixtures.sh go
+
+  oa-onclose-warm:
+    needs: oa-onclose-cold
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup OpenArtifact
+        uses: ./
+        with:
+          publish: "false"
+          snapshot-prefix: ${{ env.BENCH_KEY }}-onclose
+          storage-options: prefix=${{ env.BENCH_KEY }}-onclose
+      - name: Install npm
+        run: scripts/install-fixtures.sh npm
+      - name: Install pip
+        run: scripts/install-fixtures.sh pip
+      - name: Install go
+        run: scripts/install-fixtures.sh go
+
   # Native Postgres (what the action uses) against the docker route it avoids.
   startup:
     runs-on: ubuntu-24.04
@@ -174,7 +219,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   report:
-    needs: [none, actions-cache-cold, actions-cache-warm, oa-cold, oa-warm, startup]
+    needs: [none, actions-cache-cold, actions-cache-warm, oa-cold, oa-warm, oa-onclose-cold, oa-onclose-warm, startup]
     if: always()
     runs-on: ubuntu-24.04
     steps:
