@@ -171,7 +171,7 @@ How to read it:
 ## Verification in this repository
 
 * [`ci.yml`](.github/workflows/ci.yml): typecheck, lint, unit tests, `dist/` drift check, REUSE.
-* [`e2e.yml`](.github/workflows/e2e.yml): publisher installs the fixture and publishes; the reader runs on a fresh runner with the upstream registries rejected by `iptables`, restores, installs again, and asserts that the local blob store was filled from the Actions cache, that the server logged no upstream connection error, and that `/metrics` shows the blob reads.
+* [`e2e.yml`](.github/workflows/e2e.yml): publisher installs the fixture and publishes; the reader runs on a fresh runner with the upstream registries rejected by `iptables`, restores, installs again, and asserts that the local blob store was filled from the Actions cache, that `/metrics` shows the blob reads, and that at most 2% of the blobs fell back to the (blocked) upstream after a transient cache read failure (the clients retry, so the installs still pass). It also runs for pull requests, which only read.
 * [`benchmark.yml`](.github/workflows/benchmark.yml): the table above.
 
 ## Limitations
