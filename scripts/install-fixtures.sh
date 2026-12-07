@@ -9,7 +9,8 @@
 # environment (NPM_CONFIG_REGISTRY, PIP_INDEX_URL, GOPROXY), which is how the
 # setup-openartifact action wires them.
 #
-# Usage: scripts/install-fixtures.sh [npm|pip|go ...]   (default: all three)
+# Usage: scripts/install-fixtures.sh [npm|pip|go|docker ...]   (default: npm pip go)
+# docker needs DOCKER_PREFIX, the action's docker-prefix output.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,6 +38,13 @@ install_pip() {
 install_go() {
 	rm -rf "$work/go" && cp -r "$root/fixtures/go" "$work/go"
 	(cd "$work/go" && GOMODCACHE="$cache/gomod" GOFLAGS=-modcacherw go mod download && GOMODCACHE="$cache/gomod" GOFLAGS=-modcacherw go build ./...)
+}
+
+install_docker() {
+	local ref="${DOCKER_PREFIX:?DOCKER_PREFIX is not set}/library/alpine:3.20"
+	docker image rm -f "$ref" >/dev/null 2>&1 || true
+	docker pull --quiet "$ref"
+	docker run --rm "$ref" true
 }
 
 for p in "${projects[@]}"; do

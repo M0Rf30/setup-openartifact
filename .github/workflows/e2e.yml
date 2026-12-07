@@ -35,6 +35,8 @@ jobs:
           fail-on-unpublished: ${{ github.event_name != 'pull_request' }}
       - name: Install fixtures through OpenArtifact
         run: scripts/install-fixtures.sh | tee "$RUNNER_TEMP/install.txt"
+      - name: Pull an image through OpenArtifact
+        run: DOCKER_PREFIX='${{ steps.oa.outputs.docker-prefix }}' scripts/install-fixtures.sh docker | tee -a "$RUNNER_TEMP/install.txt"
       - name: Report
         run: |
           {
@@ -87,6 +89,8 @@ jobs:
           test "${{ steps.oa.outputs.snapshot-restored }}" = true || { echo "::error::no database snapshot restored"; exit 1; }
       - name: Install fixtures through OpenArtifact (upstream blocked)
         run: scripts/install-fixtures.sh | tee "$RUNNER_TEMP/install.txt"
+      - name: Pull an image through OpenArtifact (upstream blocked)
+        run: DOCKER_PREFIX='${{ steps.oa.outputs.docker-prefix }}' scripts/install-fixtures.sh docker | tee -a "$RUNNER_TEMP/install.txt"
       - name: Assert blobs came from the Actions cache, not upstream
         env:
           URL: ${{ steps.oa.outputs.url }}
