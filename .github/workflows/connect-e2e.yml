@@ -612,6 +612,7 @@ jobs:
             nuget=nuget-hosted
       - name: The logins and files exist
         run: |
+          set -x
           scripts/connect-e2e/entrypoint.sh state | tee "$RUNNER_TEMP/connect-state.json" | jq -e '(.files | length) >= 1 and (.undo | length) >= 3 and .dir != null' > /dev/null
           jq -e '.auths["localhost:8080"]' ~/.docker/config.json > /dev/null
           helm repo list | grep -q '^helm-hosted'
@@ -620,7 +621,8 @@ jobs:
           ls "$(jq -r .dir "$RUNNER_TEMP/connect-state.json")"
           jq -r '.files[]' "$RUNNER_TEMP/connect-state.json" | while read -r f; do test -f "$f"; done
           # No credential is written into the generated files.
-          ! grep -rF -- '${{ steps.provision.outputs.admin-token }}' "$(jq -r .dir "$RUNNER_TEMP/connect-state.json")" $(jq -r '.files[]' "$RUNNER_TEMP/connect-state.json")
+          leaked=$(grep -rlF -- '${{ steps.provision.outputs.admin-token }}' "$(jq -r .dir "$RUNNER_TEMP/connect-state.json")" $(jq -r '.files[]' "$RUNNER_TEMP/connect-state.json") || true)
+          test -z "$leaked" || { echo "::error::the token is written to: $leaked"; exit 1; }
       - name: Post entrypoint
         run: scripts/connect-e2e/entrypoint.sh post
       - name: The logins and files are gone
