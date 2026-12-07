@@ -56,13 +56,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Blackhole the upstream registries
-        # The OpenArtifact server resolves these through /etc/hosts too, so any
-        # upstream fetch fails with connection refused. Actions cache hosts stay reachable.
+      - name: Block the upstream registries
+        # REJECT the resolved addresses, so a fetch of the server fails at once
+        # with "connection refused". /etc/hosts tricks do not work here: the
+        # server refuses upstream URLs that resolve to loopback. Actions cache
+        # hosts stay reachable.
         run: |
-          hosts="registry.npmjs.org pypi.org files.pythonhosted.org proxy.golang.org sum.golang.org repo.maven.apache.org repo1.maven.org registry-1.docker.io"
-          for h in $hosts; do echo "127.0.0.1 $h"; echo "::1 $h"; done | sudo tee -a /etc/hosts >/dev/null
-          ! curl -fsS --max-time 5 https://registry.npmjs.org/express >/dev/null 2>&1 || { echo "upstream still reachable"; exit 1; }
+          hosts="registry.npmjs.org pypi.org files.pythonhosted.org proxy.golang.org sum.golang.org repo.maven.apache.org repo1.maven.org registry-1.docker.io auth.docker.io production.cloudflare.docker.com"
+          for round in 1 2 3; do
+            for h in $hosts; do
+              for ip in $(getent ahosts "$h" | awk '{print $1}' | sort -u); do
+                case "$ip" in
+                  *:*) sudo ip6tables -C OUTPUT -d "$ip" -j REJECT 2>/dev/null || sudo ip6tables -A OUTPUT -d "$ip" -j REJECT ;;
+                  *) sudo iptables -C OUTPUT -d "$ip" -j REJECT 2>/dev/null || sudo iptables -A OUTPUT -d "$ip" -j REJECT ;;
+                esac
+              done
+            done
+            sleep 1
+          done
+          sudo iptables -S OUTPUT | grep -c REJECT || true
+          for u in https://registry.npmjs.org/express https://pypi.org/simple/flask/ https://proxy.golang.org/github.com/spf13/cobra/@v/list; do
+            if curl -fsS --max-time 5 -o /dev/null "$u" 2>/dev/null; then echo "::error::$u is still reachable"; exit 1; fi
+          done
       - id: oa
         uses: ./
         with:

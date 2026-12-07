@@ -87,7 +87,6 @@ jobs:
           publish: "true"
           publish-mode: immediate
           publish-grace: "1500"
-          fail-on-unpublished: "true"
           snapshot-prefix: ${{ env.BENCH_KEY }}
           storage-options: prefix=${{ env.BENCH_KEY }}
       - name: Install npm

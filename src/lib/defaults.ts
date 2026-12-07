@@ -16,7 +16,7 @@ spec: {format: npm, repo_type: proxy, upstream_url: "https://registry.npmjs.org"
 apiVersion: openartifact.io/v1
 kind: Repository
 metadata: {name: pypi-proxy}
-spec: {format: pypi, repo_type: proxy, upstream_url: "https://pypi.org", public: true, cache_ttl_seconds: 86400}
+spec: {format: pypi, repo_type: proxy, upstream_url: "https://pypi.org/simple", public: true, cache_ttl_seconds: 86400}
 ---
 apiVersion: openartifact.io/v1
 kind: Repository
