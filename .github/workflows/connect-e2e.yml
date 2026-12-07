@@ -613,7 +613,9 @@ jobs:
       - name: The logins and files exist
         run: |
           set -x
-          scripts/connect-e2e/entrypoint.sh state | tee "$RUNNER_TEMP/connect-state.json" | jq -e '(.files | length) >= 1 and (.undo | length) >= 3 and .dir != null' > /dev/null
+          scripts/connect-e2e/entrypoint.sh state > "$RUNNER_TEMP/connect-state.json"
+          cat "$RUNNER_TEMP/connect-state.json"
+          jq -e '(.files | length) >= 1 and (.undo | length) >= 3 and .dir != null' "$RUNNER_TEMP/connect-state.json" > /dev/null
           jq -e '.auths["localhost:8080"]' ~/.docker/config.json > /dev/null
           helm repo list | grep -q '^helm-hosted'
           dotnet nuget list source | grep -q openartifact
