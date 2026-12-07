@@ -94,15 +94,15 @@ jobs:
           LOG: ${{ steps.oa.outputs.log-file }}
         run: |
           set -euo pipefail
-          files="$(find "$STORAGE" -type f -not -path '*/spool/*' | wc -l)"
+          files="$(find "$STORAGE" -type f -not -name '*.meta' | wc -l)"
           gets="$(curl -fsS "$URL/metrics" | awk '/^openartifact_blob_operation_duration_seconds_count\{.*operation="get"/ {s+=$2} END {print s+0}')"
-          echo "blob files filled into the empty local store: $files"
+          echo "blobs filled into the empty local store: $files"
           echo "blob get operations: $gets"
           curl -fsS "$URL/metrics" | grep '^openartifact_blob_operation_duration_seconds_count' || true
           # The local store started empty and upstream was unreachable, so every
           # blob file in it was filled from the Actions cache.
           test "$files" -ge 400 || { echo "::error::only $files blobs in the local store"; exit 1; }
-          if grep -Ei '"level":"(warn|error)".*(upstream|dial tcp|no such host|connection refused)' "$LOG" | grep -v 'GitHub cache'; then
+          if grep -Ei 'dial tcp|connection refused|no such host|i/o timeout' "$LOG"; then
             echo "::error::the server tried to reach an upstream"; exit 1
           fi
           {
