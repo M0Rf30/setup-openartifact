@@ -8,7 +8,9 @@
 // which the declarative API has no kind for. Writes `admin-token` (masked) to
 // GITHUB_OUTPUT for the static-token jobs.
 //
-// Environment: OA_URL, ADMIN_PASSWORD, REPOSITORY (owner/name), AUDIENCE.
+// Environment: OA_URL, ADMIN_PASSWORD, REPOSITORY (owner/name), AUDIENCE, and
+// optionally MAVEN_UPSTREAM (the upstream of the maven-central proxy, Maven
+// Central by default).
 // Run with node 24: node scripts/connect-e2e/provision.ts
 
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -56,7 +58,8 @@ console.log(`::add-mask::${token}`);
 
 const manifest = readFileSync(new URL('./manifest.yaml', import.meta.url), 'utf8')
   .replaceAll('${REPOSITORY}', repository)
-  .replaceAll('${AUDIENCE}', audience);
+  .replaceAll('${AUDIENCE}', audience)
+  .replaceAll('${MAVEN_UPSTREAM}', process.env['MAVEN_UPSTREAM'] || 'https://repo.maven.apache.org/maven2');
 const applied = await applyManifest(origin, token, manifest);
 console.log(applied.items.map((i) => `${i.action} ${i.kind}/${i.name}: ${i.result ?? ''}`).join('\n'));
 
