@@ -5,7 +5,8 @@
 # What the connect-mode e2e needs on a fresh OpenArtifact: repositories, a CI
 # service account with read/write on them, and the trust policy that lets the
 # GitHub Actions jobs of this repository exchange their ID token for a token of
-# that account. ${REPOSITORY} and ${AUDIENCE} are replaced by provision.ts.
+# that account. ${REPOSITORY}, ${AUDIENCE} and ${MAVEN_UPSTREAM} are replaced by
+# provision.ts.
 # All repositories are private: a job that reaches them proves its credentials.
 apiVersion: openartifact.io/v1
 kind: ServiceAccount
@@ -92,7 +93,7 @@ spec: {format: raw, repo_type: hosted}
 apiVersion: openartifact.io/v1
 kind: Repository
 metadata: {name: maven-central}
-spec: {format: maven, repo_type: proxy, upstream_url: "https://repo.maven.apache.org/maven2", cache_ttl_seconds: 3600}
+spec: {format: maven, repo_type: proxy, upstream_url: "${MAVEN_UPSTREAM}", cache_ttl_seconds: 3600}
 ---
 apiVersion: openartifact.io/v1
 kind: Repository

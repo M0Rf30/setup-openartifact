@@ -465,7 +465,10 @@ jobs:
         image: ghcr.io/openartifact/openartifact:0.27.0
         ports:
           - 8080:8080
+        # The maven-central proxy fetches from the Maven mirror served on the runner.
+        options: --add-host host.docker.internal:host-gateway
         env:
+          OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS: "true"
           SERVER_HOST: 0.0.0.0
           SERVER_PORT: "8080"
           DB_DRIVER: postgres
@@ -489,11 +492,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+      # Maven Central rate-limits shared runner addresses (HTTP 429, minutes at a
+      # time), and Maven reports a failed plugin metadata fetch as "No plugin found
+      # for prefix". So the proxy does not fetch from Central: it fetches from a
+      # mirror of the files the Maven and Gradle steps need, downloaded here once,
+      # with retries, before the upstream registries are blocked.
+      - name: Serve a Maven mirror
+        run: |
+          mkdir -p "$RUNNER_TEMP/maven-mirror"
+          python3 scripts/connect-e2e/maven-mirror.py "$RUNNER_TEMP/maven-mirror"
+          (cd "$RUNNER_TEMP/maven-mirror" && nohup python3 -m http.server 8099 --bind 0.0.0.0 > "$RUNNER_TEMP/maven-mirror.log" 2>&1 &)
+          for _ in $(seq 1 20); do curl -fsS -o /dev/null http://127.0.0.1:8099/org/apache/maven/plugins/maven-metadata.xml && break; sleep 0.5; done
       - name: Provision the server
         run: node scripts/connect-e2e/provision.ts
         env:
           REPOSITORY: ${{ github.repository }}
           AUDIENCE: ${{ env.OA_URL }}
+          MAVEN_UPSTREAM: http://host.docker.internal:8099
       - name: Log in with maven, gradle, go, helm, cargo and nuget
         id: login
         uses: ./
@@ -511,12 +526,7 @@ jobs:
       - name: maven
         run: |
           test -f '${{ steps.login.outputs.maven-settings }}'
-          # The first fetch of a plugin through a cold proxy can fail ("No plugin found for prefix"); a second one finds it cached.
-          for attempt in 1 2 3; do
-            mvn -B -q -Dmaven.repo.local="$RUNNER_TEMP/m2" dependency:get -Dartifact=org.apache.commons:commons-lang3:3.14.0 -Dtransitive=false && break
-            test "$attempt" -lt 3 || exit 1
-            sleep 5
-          done
+          mvn -B -q -Dmaven.repo.local="$RUNNER_TEMP/m2" dependency:get -Dartifact=org.apache.commons:commons-lang3:3.14.0 -Dtransitive=false
           test -f "$RUNNER_TEMP/m2/org/apache/commons/commons-lang3/3.14.0/commons-lang3-3.14.0.jar"
       - name: gradle
         run: |
@@ -547,7 +557,10 @@ jobs:
           dotnet nuget push out/OaE2e.1.0.0.nupkg --source openartifact --api-key unused
       - name: Server log
         if: failure()
-        run: docker logs "$(docker ps -aq --filter ancestor=ghcr.io/openartifact/openartifact:0.27.0 | head -1)" 2>&1 | tail -80
+        run: |
+          docker logs "$(docker ps -aq --filter ancestor=ghcr.io/openartifact/openartifact:0.27.0 | head -1)" 2>&1 | tail -80
+          echo "Maven mirror requests it could not answer:"
+          grep -a ' 404 ' "$RUNNER_TEMP/maven-mirror.log" || true
 
   # The post step runs after a job's last step, so this job runs the action's
   # entrypoints by hand (scripts/connect-e2e/entrypoint.sh) and looks at the
