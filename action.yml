@@ -8,7 +8,7 @@ description: >-
 author: OpenArtifact
 branding:
   icon: package
-  color: blue
+  color: purple
 
 inputs:
   mode:

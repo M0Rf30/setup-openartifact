@@ -4,6 +4,13 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/openartifact/setup-oa/main/assets/openartifact-mark-color-dark.svg">
+    <img src="https://raw.githubusercontent.com/openartifact/setup-oa/main/assets/openartifact-mark-color.svg" alt="OpenArtifact" width="96">
+  </picture>
+</p>
+
 # setup-oa
 
 A JavaScript GitHub Action (node24) for [OpenArtifact](https://github.com/openartifact/openartifact),
