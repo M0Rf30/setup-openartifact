@@ -35,4 +35,4 @@ spec: {format: docker, repo_type: proxy, upstream_url: "https://registry-1.docke
 `;
 
 /** Release that is installed when the `version` input is empty. */
-export const DEFAULT_VERSION = '0.27.0';
+export const DEFAULT_VERSION = '0.28.0';

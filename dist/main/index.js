@@ -36836,7 +36836,7 @@ kind: Repository
 metadata: {name: dockerhub}
 spec: {format: docker, repo_type: proxy, upstream_url: "https://registry-1.docker.io", public: true}
 `;
-var DEFAULT_VERSION = "0.27.0";
+var DEFAULT_VERSION = "0.28.0";
 
 // src/lib/inputs.ts
 function parseBool(name, value) {

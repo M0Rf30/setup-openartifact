@@ -14,7 +14,7 @@ the self-hosted artifact repository ([openartifact/openartifact#280](https://git
 | [**connect**](#connect-mode) | Logs a job in to **your** OpenArtifact server (OIDC, no stored secret) and installs a checksum-verified `oa`. Optionally points the package managers at it, checks lockfiles, uploads, builds and promotes release bundles. | `server-url` is set (default) |
 | [**ephemeral**](#ephemeral-mode) | Runs a throwaway server inside the job as a dependency proxy whose blobs live in the GitHub Actions Cache. Nothing to host. | no `server-url`, or `mode: ephemeral` |
 
-> **Status: pre-1.0, no release yet.** Both modes run end to end in this repository's workflows
+> **Status: pre-1.0** (see [Releases and pinning](#releases-and-pinning)). Both modes run end to end in this repository's workflows
 > ([connect](.github/workflows/connect-e2e.yml) against OpenArtifact 0.27.0 in a service container,
 > [ephemeral](.github/workflows/e2e.yml)). The measured numbers in [Ephemeral mode](#measured) say it does
 > not beat a plain `actions/cache` for install speed; read them before adopting it.
@@ -232,7 +232,7 @@ Containers that must reach the server need `host: 0.0.0.0` and a host-reachable 
 
 | input | default | |
 |---|---|---|
-| `version` | `0.27.0` | OpenArtifact release. `sha256` optionally pins the archive. |
+| `version` | `0.28.0` | OpenArtifact release. `sha256` optionally pins the archive. |
 | `publish` | `false` | Publish blobs and the DB snapshot. Trusted publisher jobs only. |
 | `publish-mode` | `on-close` | `on-close` or `immediate` (needs `publish`). |
 | `publish-grace` | `0` | Max seconds the post step waits for `immediate` uploads to drain before SIGTERM. |
