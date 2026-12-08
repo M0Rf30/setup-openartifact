@@ -4,9 +4,7 @@
 
 name: Setup OpenArtifact
 description: >-
-  Connect a job to an OpenArtifact server (OIDC login, oa CLI, package manager
-  setup, upload, bundle, promote, lockfile check), or run an ephemeral OpenArtifact
-  inside the job as a dependency proxy cached in GitHub Actions Cache.
+  Log a CI job in to OpenArtifact over OIDC and set up oa and package managers, or run an ephemeral dependency proxy cache.
 author: OpenArtifact
 branding:
   icon: package
@@ -22,7 +20,7 @@ inputs:
     default: ''
   version:
     description: '[ephemeral] OpenArtifact release to run (without the leading v).'
-    default: '0.27.0'
+    default: '0.28.0'
   sha256:
     description: Expected sha256 of the release archive. Default is the SHA256SUMS file of the release.
     default: ''
